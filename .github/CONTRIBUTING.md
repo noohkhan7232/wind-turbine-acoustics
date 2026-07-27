@@ -57,7 +57,7 @@ prior subsystems) must pass. Honest quality-gate failures should be addressed, n
 
 - Keep pull requests focused and reviewable.
 - Write clear commit messages describing the *why*, not only the *what*.
-- Reference related issues (e.g. `Closes #123`).
+- Reference related issues (e.g. `Closes rgb(36, 90, 143)`).
 
 ## Reporting Security Issues
 

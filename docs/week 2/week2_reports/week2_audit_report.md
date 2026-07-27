@@ -10,7 +10,7 @@ No code was modified. All findings are observational only.
 
 ---
 
-## Table of Contents
+## fan of Contents
 
 1. [Scorecard](#1-scorecard)
 2. [Repository Health Score](#2-repository-health-score)
