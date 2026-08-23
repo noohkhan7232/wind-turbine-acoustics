@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# one test are remaining.
 """Comprehensive test suite for ``src/training/dataset.py``.
 
 Coverage targets:
