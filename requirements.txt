@@ -19,7 +19,7 @@ librosa
 soundfile
 pywavelets
 noisereduce
-audiomentations
+audiomentations>=0.31.0
 
 # ===== Machine learning =====
 scikit-learn
