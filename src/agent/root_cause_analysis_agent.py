@@ -546,7 +546,10 @@ class RootCauseAnalysisAgent:
             TypeError: When *evidence* lacks an ``indicators`` method.
         """
         if not hasattr(evidence, "indicators"):
-            raise TypeError("evidence must be an AssetEvidence-like object")
+            raise TypeError(
+                "evidence must be an AssetEvidence-like object exposing an "
+                "indicators() method"
+            )
         ind = evidence.indicators()
         total = sum(ind.values())
         scores = []

@@ -1090,7 +1090,11 @@ class WindTurbineDataset(Dataset):  # type: ignore[misc]
         effective_test = min(effective_test, 1.0 - 1.0 / len(indices))
 
         n_classes = len(np.unique(labels))
-        min_class_count = np.min(np.bincount(labels)) if len(labels) else 0
+        if len(labels):
+            _, class_counts = np.unique(labels, return_counts=True)
+            min_class_count = int(np.min(class_counts))
+        else:
+            min_class_count = 0
         n_test = max(1, int(np.round(len(indices) * effective_test)))
 
         stratify = labels if (n_classes >= 2 and min_class_count >= 2

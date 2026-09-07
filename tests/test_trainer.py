@@ -102,8 +102,9 @@ if _TORCH:
                       **cfg_kwargs) -> Trainer:
         model = _TinyNet(ModelConfig(num_classes=n_classes, input_shape=(16, 16)))
         loader = _make_loader(n_classes=n_classes)
+        cfg_kwargs.setdefault("mixed_precision", False)
         config = TrainerConfig(
-            epochs=epochs, mixed_precision=False, num_classes=n_classes,
+            epochs=epochs, num_classes=n_classes,
             checkpoint_dir=tmp_path / "ckpts", **cfg_kwargs,
         )
         return Trainer(

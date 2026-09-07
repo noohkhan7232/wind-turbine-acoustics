@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+import audioread.exceptions
 import librosa
 import numpy as np
 import soundfile as sf
@@ -320,7 +321,8 @@ class AudioLoader:
             waveform, orig_sr = librosa.load(
                 filepath, sr=None, mono=self.config.mono
             )
-        except (sf.LibsndfileError, RuntimeError, EOFError, OSError, ValueError) as exc:
+        except (sf.LibsndfileError, RuntimeError, EOFError, OSError, ValueError,
+                audioread.exceptions.DecodeError) as exc:
             logger.warning("Failed to read %s: %s", filepath, exc)
             return None
 
