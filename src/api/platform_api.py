@@ -189,6 +189,16 @@ class PlatformAPIResponse:
             "error": _jsonsafe(self.error),
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "PlatformAPIResponse":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            status=data["status"],
+            endpoint=data["endpoint"],
+            data=data.get("data"),
+            error=data.get("error"),
+        )
+
     @staticmethod
     def ok(endpoint: str, data: dict[str, Any]) -> "PlatformAPIResponse":
         """Build a success response.
@@ -563,35 +573,9 @@ class PlatformAPIServer:
                 400, f"too many assets (max {self.config.max_assets})")
 
         asset_inputs = []
-        seen_ids = set()
+        seen_ids: set[str] = set()
         for i, a in enumerate(assets_raw):
-            if not isinstance(a, dict):
-                raise PlatformAPIError(400, f"asset[{i}] must be an object")
-            aid = a.get("asset_id")
-            if not isinstance(aid, str) or not aid.strip():
-                raise PlatformAPIError(
-                    400, f"asset[{i}] requires a non-empty 'asset_id'")
-            if aid in seen_ids:
-                raise PlatformAPIError(400, f"duplicate asset_id '{aid}'")
-            seen_ids.add(aid)
-            traj = a.get("health_trajectory")
-            if not isinstance(traj, (list, tuple)) or len(traj) < _MIN_TRAJECTORY:
-                raise PlatformAPIError(
-                    400, f"asset '{aid}' requires a 'health_trajectory' of at "
-                    f"least {_MIN_TRAJECTORY} numeric points")
-            try:
-                arr = np.asarray(traj, dtype=float)
-            except (ValueError, TypeError):
-                raise PlatformAPIError(
-                    400, f"asset '{aid}' health_trajectory must be numeric")
-            if not np.all(np.isfinite(arr)):
-                raise PlatformAPIError(
-                    400, f"asset '{aid}' health_trajectory must be finite")
-            asset_inputs.append(AssetInput(
-                asset_id=aid,
-                asset_type=str(a.get("asset_type", "asset")),
-                location=str(a.get("location", "unknown")),
-                health_trajectory=arr))
+            asset_inputs.append(self._parse_asset_input(i, a, seen_ids))
 
         try:
             snapshot = self.fleet_engine.build_fleet_snapshot(asset_inputs)
@@ -604,6 +588,37 @@ class PlatformAPIServer:
         if scenarios is not None and not isinstance(scenarios, bool):
             raise PlatformAPIError(400, "'include_scenarios' must be a boolean")
         return snapshot, evidence, budget, scenarios
+
+    @staticmethod
+    def _parse_asset_input(i: int, a: Any, seen_ids: set[str]) -> AssetInput:
+        """Validate and parse one asset entry from the request body."""
+        if not isinstance(a, dict):
+            raise PlatformAPIError(400, f"asset[{i}] must be an object")
+        aid = a.get("asset_id")
+        if not isinstance(aid, str) or not aid.strip():
+            raise PlatformAPIError(
+                400, f"asset[{i}] requires a non-empty 'asset_id'")
+        if aid in seen_ids:
+            raise PlatformAPIError(400, f"duplicate asset_id '{aid}'")
+        seen_ids.add(aid)
+        traj = a.get("health_trajectory")
+        if not isinstance(traj, (list, tuple)) or len(traj) < _MIN_TRAJECTORY:
+            raise PlatformAPIError(
+                400, f"asset '{aid}' requires a 'health_trajectory' of at "
+                f"least {_MIN_TRAJECTORY} numeric points")
+        try:
+            arr = np.asarray(traj, dtype=float)
+        except (ValueError, TypeError):
+            raise PlatformAPIError(
+                400, f"asset '{aid}' health_trajectory must be numeric")
+        if not np.all(np.isfinite(arr)):
+            raise PlatformAPIError(
+                400, f"asset '{aid}' health_trajectory must be finite")
+        return AssetInput(
+            asset_id=aid,
+            asset_type=str(a.get("asset_type", "asset")),
+            location=str(a.get("location", "unknown")),
+            health_trajectory=arr)
 
     @staticmethod
     def _parse_evidence(

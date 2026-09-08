@@ -72,6 +72,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -442,6 +443,7 @@ class RULPredictor:
         self.config = config or RULConfig()
         self.tracker = experiment_tracker
         self._n_predictions = 0
+        self._lock = threading.Lock()
         logger.info(
             "RULPredictor ready | model=%s | threshold=%.1f | min_history=%d",
             self.config.model, self.config.failure_threshold,
@@ -534,7 +536,8 @@ class RULPredictor:
             warnings=warnings,
         )
         self._log_prediction(prediction)
-        self._n_predictions += 1
+        with self._lock:
+            self._n_predictions += 1
         return prediction
 
     def predict_from_engine(self, engine: Any) -> RULPrediction:
@@ -725,7 +728,8 @@ class RULPredictor:
             warnings=warnings,
         )
         self._log_prediction(prediction)
-        self._n_predictions += 1
+        with self._lock:
+            self._n_predictions += 1
         return prediction
 
     def _resolve_model_label(self) -> str:

@@ -79,6 +79,7 @@ import math
 import platform
 import random
 import sys
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -357,6 +358,7 @@ class _EarlyStopping:
         self.min_delta = min_delta
         self.best: float | None = None
         self.counter = 0
+        self._lock = threading.Lock()
 
     def update(self, value: float) -> tuple[bool, bool]:
         """Register a new metric value.
@@ -367,24 +369,25 @@ class _EarlyStopping:
         Returns:
             Tuple ``(improved, should_stop)``.
         """
-        if self.best is None or math.isnan(self.best):
-            self.best = value
-            self.counter = 0
-            return True, False
+        with self._lock:
+            if self.best is None or math.isnan(self.best):
+                self.best = value
+                self.counter = 0
+                return True, False
 
-        if self.mode == "max":
-            improved = value > self.best + self.min_delta
-        else:
-            improved = value < self.best - self.min_delta
+            if self.mode == "max":
+                improved = value > self.best + self.min_delta
+            else:
+                improved = value < self.best - self.min_delta
 
-        if improved:
-            self.best = value
-            self.counter = 0
-            return True, False
+            if improved:
+                self.best = value
+                self.counter = 0
+                return True, False
 
-        self.counter += 1
-        should_stop = self.patience > 0 and self.counter >= self.patience
-        return False, should_stop
+            self.counter += 1
+            should_stop = self.patience > 0 and self.counter >= self.patience
+            return False, should_stop
 
 
 # ---------------------------------------------------------------------------

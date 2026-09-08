@@ -73,6 +73,7 @@ import csv
 import json
 import logging
 import sys
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -452,6 +453,7 @@ class ModelBenchmark:
         self.tracker = experiment_tracker
         self.model_factory = model_factory
         self.results: list[ModelBenchmarkResult] = []
+        self._lock = threading.Lock()
         logger.info(
             "ModelBenchmark ready | models=%d | k_folds=%d | device=%s",
             len(self.config.models), self.config.k_folds, self.config.device,
@@ -609,13 +611,15 @@ class ModelBenchmark:
         Returns:
             The list of :class:`ModelBenchmarkResult`, one per model per dataset.
         """
-        self.results = []
+        with self._lock:
+            self.results = []
         for dataset_name, dataset in datasets.items():
             batches = list(_iter_batches(dataset))
             logger.info("Dataset '%s': %d batches", dataset_name, len(batches))
             for model_name in self.config.models:
                 result = self._benchmark_one(model_name, dataset_name, batches)
-                self.results.append(result)
+                with self._lock:
+                    self.results.append(result)
                 self._log_result(result)
         logger.info("Benchmark complete: %d results", len(self.results))
         return self.results

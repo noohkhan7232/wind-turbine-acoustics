@@ -65,6 +65,7 @@ import argparse
 import json
 import math
 import re
+import threading
 from dataclasses import dataclass, field, replace
 from hashlib import blake2b
 from types import MappingProxyType
@@ -853,6 +854,7 @@ class VectorIndex:
         self._documents: "Dict[str, VectorDocument]" = {}
         self._matrix_cache: Optional[np.ndarray] = None
         self._id_cache: Optional[Tuple[str, ...]] = None
+        self._lock = threading.Lock()
 
     # -- properties ---------------------------------------------------------
     @property
@@ -882,12 +884,13 @@ class VectorIndex:
                 f"index expects dimension {self._dimension}, "
                 f"document has {document.dimension}"
             )
-        if document.document_id in self._documents:
-            raise DuplicateDocumentError(
-                f"document '{document.document_id}' already exists"
-            )
-        self._documents[document.document_id] = document
-        self._invalidate()
+        with self._lock:
+            if document.document_id in self._documents:
+                raise DuplicateDocumentError(
+                    f"document '{document.document_id}' already exists"
+                )
+            self._documents[document.document_id] = document
+            self._invalidate()
 
     def remove_document(self, document_id: str) -> VectorDocument:
         """Remove and return the document with ``document_id``.
@@ -896,11 +899,12 @@ class VectorIndex:
             DocumentNotFoundError: if the id is absent.
         """
         key = str(document_id)
-        if key not in self._documents:
-            raise DocumentNotFoundError(f"document '{key}' not found")
-        removed = self._documents.pop(key)
-        self._invalidate()
-        return removed
+        with self._lock:
+            if key not in self._documents:
+                raise DocumentNotFoundError(f"document '{key}' not found")
+            removed = self._documents.pop(key)
+            self._invalidate()
+            return removed
 
     def update_document(self, document: VectorDocument) -> None:
         """Replace an existing document in place, preserving insertion order.
@@ -922,8 +926,9 @@ class VectorIndex:
                 f"index expects dimension {self._dimension}, "
                 f"document has {document.dimension}"
             )
-        self._documents[document.document_id] = document
-        self._invalidate()
+        with self._lock:
+            self._documents[document.document_id] = document
+            self._invalidate()
 
     # -- access -------------------------------------------------------------
     def get_document(self, document_id: str) -> VectorDocument:

@@ -523,35 +523,22 @@ class ScheduleTrigger:
 
     def next_after(self, reference: float) -> Optional[float]:
         """Return the next firing strictly determined by ``reference``."""
-
-        tt = self.trigger_type
-        base = self.start_time if self.start_time is not None else 0.0
-        candidate: Optional[float]
-        if tt is TriggerType.ONE_TIME:
-            target = self.start_time if self.start_time is not None else reference
-            candidate = target if reference <= target else None
-        elif tt is TriggerType.EMERGENCY:
-            target = self.start_time if self.start_time is not None else reference
-            candidate = target if reference <= target else None
-        elif tt is TriggerType.FIXED_INTERVAL:
-            if reference <= base:
-                candidate = base
-            else:
-                steps = math.ceil((reference - base) / self.interval_seconds)
-                candidate = base + steps * self.interval_seconds
-        elif tt is TriggerType.DAILY:
-            candidate = self._next_daily(reference)
-        elif tt is TriggerType.WEEKLY:
-            candidate = self._next_weekly(reference)
-        elif tt is TriggerType.MONTHLY:
-            candidate = self._next_monthly(reference)
-        elif tt is TriggerType.CRON:
-            candidate = self._next_cron(reference)
-        else:  # EVENT / CONDITION / MANUAL
-            return None
+        handler = _TRIGGER_HANDLERS.get(self.trigger_type)
+        candidate = handler(self, reference) if handler is not None else None
         if candidate is not None and self.end_time is not None and candidate > self.end_time:
             return None
         return candidate
+
+    def _next_one_time(self, reference: float) -> Optional[float]:
+        target = self.start_time if self.start_time is not None else reference
+        return target if reference <= target else None
+
+    def _next_fixed_interval(self, reference: float) -> float:
+        base = self.start_time if self.start_time is not None else 0.0
+        if reference <= base:
+            return base
+        steps = math.ceil((reference - base) / self.interval_seconds)
+        return base + steps * self.interval_seconds
 
     # -- per-type computation ------------------------------------------------
     def _off(self) -> float:
@@ -653,6 +640,17 @@ def _days_in_month(year: int, month: int) -> int:
         nxt = _dt.datetime(year, month + 1, 1, tzinfo=_dt.timezone.utc)
     last = nxt - _dt.timedelta(days=1)
     return last.day
+
+
+_TRIGGER_HANDLERS: Dict["TriggerType", Callable[["ScheduleTrigger", float], Optional[float]]] = {
+    TriggerType.ONE_TIME: ScheduleTrigger._next_one_time,
+    TriggerType.EMERGENCY: ScheduleTrigger._next_one_time,
+    TriggerType.FIXED_INTERVAL: ScheduleTrigger._next_fixed_interval,
+    TriggerType.DAILY: ScheduleTrigger._next_daily,
+    TriggerType.WEEKLY: ScheduleTrigger._next_weekly,
+    TriggerType.MONTHLY: ScheduleTrigger._next_monthly,
+    TriggerType.CRON: ScheduleTrigger._next_cron,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -1412,6 +1410,42 @@ class EnterpriseScheduler:
         return all(dep in succeeded for dep in job.depends_on)
 
     # -- internals: execution -----------------------------------------------
+    def _run_attempt(
+        self, job: ScheduledJob, context: Mapping[str, Any], clock,
+        executor, attempt: int, elapsed: float,
+    ):
+        """Run one execution attempt (with backoff) for :meth:`_execute`.
+
+        Returns ``(status, error, output, elapsed, should_stop)`` where
+        ``should_stop`` mirrors the original loop's ``break`` conditions.
+        """
+        backoff = job.policy.retry_backoff * (attempt - 1)
+        if backoff > 0:
+            with self._lock:
+                clock.advance(backoff)
+            elapsed += backoff
+        try:
+            outcome = executor(job, context, clock)
+        except Exception as exc:  # noqa: BLE001 - isolation boundary
+            error = f"{type(exc).__name__}: {exc}"
+            should_stop = job.policy.execution_policy is not ExecutionPolicy.RETRY
+            return JobStatus.FAILURE, error, {}, elapsed, should_stop
+
+        if not isinstance(outcome, JobOutcome):
+            raise ExecutionError("executor must return a JobOutcome")
+        with self._lock:
+            if outcome.duration > 0:
+                clock.advance(outcome.duration)
+        elapsed += outcome.duration
+        if job.policy.timeout and outcome.duration > job.policy.timeout:
+            error = f"timeout ({outcome.duration} > {job.policy.timeout})"
+            should_stop = job.policy.execution_policy is not ExecutionPolicy.RETRY
+            return JobStatus.TIMEOUT, error, {}, elapsed, should_stop
+        if outcome.success:
+            return JobStatus.SUCCESS, "", outcome.output, elapsed, True
+        should_stop = job.policy.execution_policy is not ExecutionPolicy.RETRY
+        return JobStatus.FAILURE, outcome.error, {}, elapsed, should_stop
+
     def _execute(self, job: ScheduledJob, scheduled_time: float, triggered_by: str,
                  context: Mapping[str, Any]) -> ScheduleResult:
         with self._lock:
@@ -1426,38 +1460,10 @@ class EnterpriseScheduler:
         elapsed = 0.0
         for attempt in range(1, job.policy.max_retries + 1):
             attempts = attempt
-            backoff = job.policy.retry_backoff * (attempt - 1)
-            if backoff > 0:
-                with self._lock:
-                    clock.advance(backoff)
-                elapsed += backoff
-            try:
-                outcome = executor(job, context, clock)
-            except Exception as exc:  # noqa: BLE001 - isolation boundary
-                error = f"{type(exc).__name__}: {exc}"
-                status = JobStatus.FAILURE
-                if job.policy.execution_policy is not ExecutionPolicy.RETRY:
-                    break
-                continue
-            if not isinstance(outcome, JobOutcome):
-                raise ExecutionError("executor must return a JobOutcome")
-            with self._lock:
-                if outcome.duration > 0:
-                    clock.advance(outcome.duration)
-            elapsed += outcome.duration
-            if job.policy.timeout and outcome.duration > job.policy.timeout:
-                status = JobStatus.TIMEOUT
-                error = f"timeout ({outcome.duration} > {job.policy.timeout})"
-                if job.policy.execution_policy is not ExecutionPolicy.RETRY:
-                    break
-                continue
-            if outcome.success:
-                status = JobStatus.SUCCESS
-                output = outcome.output
-                error = ""
-                break
-            error = outcome.error
-            if job.policy.execution_policy is not ExecutionPolicy.RETRY:
+            status, error, output, elapsed, should_stop = self._run_attempt(
+                job, context, clock, executor, attempt, elapsed,
+            )
+            if should_stop:
                 break
         with self._lock:
             finished = clock.now()

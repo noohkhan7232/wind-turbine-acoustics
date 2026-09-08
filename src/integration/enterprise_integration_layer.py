@@ -960,35 +960,50 @@ class EnterpriseIntegrationLayer:
             raise RouteValidationError("use dispatch_pipeline for pipeline routing")
         with self._lock:
             modules = {k: v for k, v in self._modules.items() if v.enabled}
-        if strat is RouteStrategy.DIRECT:
-            if request.target not in modules:
-                raise RouteValidationError(f"unknown target module: {request.target!r}")
-            return [request.target], "direct"
-        if strat is RouteStrategy.FALLBACK:
-            if request.target not in modules:
-                raise RouteValidationError(f"unknown target module: {request.target!r}")
-            return [request.target], "fallback"
-        if strat is RouteStrategy.CAPABILITY:
-            candidates = self._by_capability(modules, request.capability)
-            if not candidates:
-                raise RouteValidationError(f"no module provides capability {request.capability!r}")
-            return [candidates[0]], "capability"
-        if strat is RouteStrategy.PRIORITY:
-            candidates = self._by_priority(modules, request.module_type)
-            if not candidates:
-                raise RouteValidationError("no candidate modules for priority routing")
-            return [candidates[0]], "priority"
-        if strat is RouteStrategy.CONDITIONAL:
-            target = self._conditional_target(request, modules)
-            if target is None:
-                raise RouteValidationError("no routing rule matched the request")
-            return [target], "conditional"
-        if strat is RouteStrategy.BROADCAST:
-            candidates = self._broadcast_targets(modules, request)
-            if not candidates:
-                raise RouteValidationError("no modules matched for broadcast")
-            return candidates, "broadcast"
-        raise RouteValidationError(f"unsupported strategy: {strat}")  # pragma: no cover
+        handler = _ROUTE_HANDLERS.get(strat)
+        if handler is None:
+            raise RouteValidationError(f"unsupported strategy: {strat}")  # pragma: no cover
+        return handler(self, request, modules)
+
+    def _route_direct(self, request: IntegrationRequest,
+                      modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        if request.target not in modules:
+            raise RouteValidationError(f"unknown target module: {request.target!r}")
+        return [request.target], "direct"
+
+    def _route_fallback(self, request: IntegrationRequest,
+                        modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        if request.target not in modules:
+            raise RouteValidationError(f"unknown target module: {request.target!r}")
+        return [request.target], "fallback"
+
+    def _route_capability(self, request: IntegrationRequest,
+                          modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        candidates = self._by_capability(modules, request.capability)
+        if not candidates:
+            raise RouteValidationError(f"no module provides capability {request.capability!r}")
+        return [candidates[0]], "capability"
+
+    def _route_priority(self, request: IntegrationRequest,
+                        modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        candidates = self._by_priority(modules, request.module_type)
+        if not candidates:
+            raise RouteValidationError("no candidate modules for priority routing")
+        return [candidates[0]], "priority"
+
+    def _route_conditional(self, request: IntegrationRequest,
+                           modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        target = self._conditional_target(request, modules)
+        if target is None:
+            raise RouteValidationError("no routing rule matched the request")
+        return [target], "conditional"
+
+    def _route_broadcast(self, request: IntegrationRequest,
+                         modules: Mapping[str, ModuleRegistration]) -> Tuple[List[str], str]:
+        candidates = self._broadcast_targets(modules, request)
+        if not candidates:
+            raise RouteValidationError("no modules matched for broadcast")
+        return candidates, "broadcast"
 
     def validate_route(self, request: IntegrationRequest) -> bool:
         self.resolve_route(request)
@@ -1136,36 +1151,42 @@ class EnterpriseIntegrationLayer:
         start = clock.now()
         for attempt in range(1, request.max_retries + 1):
             attempts = attempt
-            backoff = request.retry_backoff * (attempt - 1)
-            if backoff > 0:
-                with self._lock:
-                    clock.advance(backoff)
-            call_start = clock.now()
-            try:
-                result = adapter(request.context, clock)
-            except Exception as exc:  # noqa: BLE001 - isolation boundary
-                error = f"{type(exc).__name__}: {exc}"
-                status = ResponseStatus.FAILURE
-                continue
-            if not isinstance(result, Mapping):
-                error = "adapter did not return a mapping"
-                status = ResponseStatus.FAILURE
-                continue
-            call_duration = clock.now() - call_start
-            if request.timeout and call_duration > request.timeout:
-                status = ResponseStatus.TIMEOUT
-                error = f"timeout ({call_duration} > {request.timeout})"
-                continue
-            status = ResponseStatus.SUCCESS
-            output = result
-            error = ""
-            break
+            status, output, error, done = self._invoke_attempt(
+                adapter, request, clock, attempt,
+            )
+            if done:
+                break
         finish = clock.now()
         duration = max(0.0, finish - start)
         with self._lock:
             clock.advance(1.0)  # deterministic separation between dispatches
             self._update_runtime(module_id, status, duration)
         return status, output, error, duration, attempts
+
+    def _invoke_attempt(
+        self, adapter, request: IntegrationRequest, clock, attempt: int,
+    ) -> Tuple[ResponseStatus, Mapping[str, Any], str, bool]:
+        """Run one adapter-invocation attempt for :meth:`_invoke`.
+
+        Returns ``(status, output, error, done)`` where ``done`` mirrors the
+        original loop's ``break`` condition (only ``SUCCESS`` stops early).
+        """
+        backoff = request.retry_backoff * (attempt - 1)
+        if backoff > 0:
+            with self._lock:
+                clock.advance(backoff)
+        call_start = clock.now()
+        try:
+            result = adapter(request.context, clock)
+        except Exception as exc:  # noqa: BLE001 - isolation boundary
+            return ResponseStatus.FAILURE, {}, f"{type(exc).__name__}: {exc}", False
+        if not isinstance(result, Mapping):
+            return ResponseStatus.FAILURE, {}, "adapter did not return a mapping", False
+        call_duration = clock.now() - call_start
+        if request.timeout and call_duration > request.timeout:
+            return (ResponseStatus.TIMEOUT, {},
+                    f"timeout ({call_duration} > {request.timeout})", False)
+        return ResponseStatus.SUCCESS, result, "", True
 
     def _update_runtime(self, module_id: str, status: ResponseStatus, duration: float) -> None:
         runtime = self._runtime[module_id]
@@ -1297,6 +1318,20 @@ class EnterpriseIntegrationLayer:
     def registry_is_frozen(self) -> bool:
         with self._lock:
             return self._registry_frozen
+
+
+_ROUTE_HANDLERS: Dict[
+    "RouteStrategy",
+    Callable[["EnterpriseIntegrationLayer", IntegrationRequest,
+             Mapping[str, ModuleRegistration]], Tuple[List[str], str]],
+] = {
+    RouteStrategy.DIRECT: EnterpriseIntegrationLayer._route_direct,
+    RouteStrategy.FALLBACK: EnterpriseIntegrationLayer._route_fallback,
+    RouteStrategy.CAPABILITY: EnterpriseIntegrationLayer._route_capability,
+    RouteStrategy.PRIORITY: EnterpriseIntegrationLayer._route_priority,
+    RouteStrategy.CONDITIONAL: EnterpriseIntegrationLayer._route_conditional,
+    RouteStrategy.BROADCAST: EnterpriseIntegrationLayer._route_broadcast,
+}
 
 
 # ---------------------------------------------------------------------------

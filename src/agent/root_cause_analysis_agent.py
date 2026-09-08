@@ -369,6 +369,16 @@ class CauseScore:
             "confidence": _jsonsafe(self.confidence),
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "CauseScore":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            cause=data["cause"],
+            cause_score=data["cause_score"],
+            contribution_percentage=data["contribution_percentage"],
+            confidence=data["confidence"],
+        )
+
 
 @dataclass(frozen=True)
 class RootCauseReport:
@@ -435,6 +445,16 @@ class CauseFrequency:
             "percentage": _jsonsafe(self.percentage),
             "total_risk": _jsonsafe(self.total_risk),
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "CauseFrequency":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            cause=data["cause"],
+            count=data["count"],
+            percentage=data["percentage"],
+            total_risk=data["total_risk"],
+        )
 
 
 @dataclass(frozen=True)

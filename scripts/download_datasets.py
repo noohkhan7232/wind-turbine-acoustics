@@ -670,18 +670,7 @@ def main(argv: list[str] | None = None) -> int:
 
     manager = DatasetManager()
     try:
-        if args.status or args.all:
-            manager.show_dataset_status()
-        if args.cwru or args.all:
-            manager.download_cwru()
-        if args.mimii or args.all:
-            manager.download_mimii_instructions()
-        if args.toyadmos or args.all:
-            manager.download_toyadmos_instructions()
-        if args.windturbine or args.all:
-            manager.download_windturbine_instructions()
-        if args.synthetic or args.all:
-            manager.create_sample_data()
+        _run_requested_actions(manager, args)
     except KeyboardInterrupt:
         logger.warning("Interrupted by user.")
         return 1
@@ -691,6 +680,21 @@ def main(argv: list[str] | None = None) -> int:
 
     logger.info("Done.")
     return 0
+
+
+def _run_requested_actions(manager: "DatasetManager", args) -> None:
+    """Run each dataset action requested via CLI flags (or ``--all``)."""
+    actions = (
+        (args.status, manager.show_dataset_status),
+        (args.cwru, manager.download_cwru),
+        (args.mimii, manager.download_mimii_instructions),
+        (args.toyadmos, manager.download_toyadmos_instructions),
+        (args.windturbine, manager.download_windturbine_instructions),
+        (args.synthetic, manager.create_sample_data),
+    )
+    for requested, action in actions:
+        if requested or args.all:
+            action()
 
 
 if __name__ == "__main__":

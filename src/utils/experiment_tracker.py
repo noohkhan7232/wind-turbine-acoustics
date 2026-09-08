@@ -802,6 +802,61 @@ class ExperimentTracker:
     # Comparison and ranking
     # ------------------------------------------------------------------
 
+    def _plot_metric_panels(self, axes_flat, plot_metrics, df, run_labels, palette) -> None:
+        """Draw one grouped-bar panel per metric onto ``axes_flat``."""
+        for idx, metric_col in enumerate(plot_metrics):
+            ax = axes_flat[idx]
+            values = df[metric_col].fillna(0).values
+            bars = ax.bar(
+                run_labels, values,
+                color=palette,
+                width=0.55,
+                edgecolor="white",
+                linewidth=1.5,
+                zorder=3,
+            )
+            ax.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
+            metric_name = metric_col.replace("metric_", "").replace("_", " ")
+            ax.set_title(metric_name.title(), fontsize=12, fontweight="bold")
+            ax.set_ylabel(metric_name, fontsize=10)
+            ax.tick_params(axis="x", rotation=25, labelsize=8)
+            ax.grid(axis="y", alpha=0.4, zorder=1)
+
+    def _plot_composite_panel(
+        self, fig, axes_flat, n_metrics, nrows, ncols, df, ranked, run_labels,
+    ) -> None:
+        """Draw the composite-score ranking panel (always the last panel)."""
+        if n_metrics < nrows * ncols:
+            ax_comp = axes_flat[n_metrics]
+            ax_comp.set_visible(True)
+        else:
+            # Add an extra axes below the grid
+            fig.set_size_inches(fig.get_size_inches()[0],
+                                fig.get_size_inches()[1] + 3.5)
+            ax_comp = fig.add_axes([0.1, -0.12, 0.8, 0.10])
+
+        scores = df["composite_score"].fillna(0).values if "composite_score" in df.columns else np.zeros(len(df))
+        bar_colors = [_bar_color_for_rank(i) for i in range(len(ranked))]
+        comp_bars = ax_comp.barh(
+            list(reversed(run_labels)),
+            list(reversed(scores)),
+            color=list(reversed(bar_colors)),
+            height=0.55,
+            edgecolor="white",
+            linewidth=1.4,
+        )
+        ax_comp.bar_label(comp_bars, fmt="%.4f", padding=4, fontsize=9)
+        ax_comp.set_xlabel(
+            "Composite Score (40% F1 + 30% Acc + 30% ROC-AUC)", fontsize=10
+        )
+        ax_comp.set_title("Run Ranking", fontsize=12, fontweight="bold")
+        ax_comp.set_xlim(0, 1.15)
+        ax_comp.grid(axis="x", alpha=0.4)
+        if scores.size > 0 and np.max(scores) > 0:
+            ax_comp.axvline(np.max(scores), color="red", linewidth=1.0,
+                            linestyle="--", alpha=0.5, label="Best score")
+            ax_comp.legend(fontsize=9)
+
     def compare_experiments(
         self,
         output_path: Path | str | None = None,
@@ -859,60 +914,15 @@ class ExperimentTracker:
             f"{r.run_name[:18]}\n({r.run_id[-8:]})" for r in ranked
         ]
 
-        for idx, metric_col in enumerate(plot_metrics):
-            ax = axes_flat[idx]
-            values = df[metric_col].fillna(0).values
-            bars = ax.bar(
-                run_labels, values,
-                color=palette,
-                width=0.55,
-                edgecolor="white",
-                linewidth=1.5,
-                zorder=3,
-            )
-            ax.bar_label(bars, fmt="%.3f", padding=4, fontsize=9)
-            metric_name = metric_col.replace("metric_", "").replace("_", " ")
-            ax.set_title(metric_name.title(), fontsize=12, fontweight="bold")
-            ax.set_ylabel(metric_name, fontsize=10)
-            ax.tick_params(axis="x", rotation=25, labelsize=8)
-            ax.grid(axis="y", alpha=0.4, zorder=1)
+        self._plot_metric_panels(axes_flat, plot_metrics, df, run_labels, palette)
 
         # Hide unused panels
         for ax in axes_flat[n_metrics:]:
             ax.set_visible(False)
 
-        # Composite score summary panel (always last)
-        if n_metrics < nrows * ncols:
-            ax_comp = axes_flat[n_metrics]
-            ax_comp.set_visible(True)
-        else:
-            # Add an extra axes below the grid
-            fig.set_size_inches(fig.get_size_inches()[0],
-                                fig.get_size_inches()[1] + 3.5)
-            ax_comp = fig.add_axes([0.1, -0.12, 0.8, 0.10])
-
-        scores = df["composite_score"].fillna(0).values if "composite_score" in df.columns else np.zeros(len(df))
-        bar_colors = ["#4CAF50" if i == 0 else "#FF9800" if i == 1 else "#2196F3"
-                      for i in range(len(ranked))]
-        comp_bars = ax_comp.barh(
-            list(reversed(run_labels)),
-            list(reversed(scores)),
-            color=list(reversed(bar_colors)),
-            height=0.55,
-            edgecolor="white",
-            linewidth=1.4,
+        self._plot_composite_panel(
+            fig, axes_flat, n_metrics, nrows, ncols, df, ranked, run_labels,
         )
-        ax_comp.bar_label(comp_bars, fmt="%.4f", padding=4, fontsize=9)
-        ax_comp.set_xlabel(
-            "Composite Score (40% F1 + 30% Acc + 30% ROC-AUC)", fontsize=10
-        )
-        ax_comp.set_title("Run Ranking", fontsize=12, fontweight="bold")
-        ax_comp.set_xlim(0, 1.15)
-        ax_comp.grid(axis="x", alpha=0.4)
-        if scores.size > 0 and np.max(scores) > 0:
-            ax_comp.axvline(np.max(scores), color="red", linewidth=1.0,
-                            linestyle="--", alpha=0.5, label="Best score")
-            ax_comp.legend(fontsize=9)
 
         fig.suptitle(
             f"Experiment Comparison — {self.config.experiment_name}\n"
@@ -1327,6 +1337,15 @@ def _is_finite_scalar(val: Any) -> bool:
         return bool(np.isfinite(float(val)))
     except (TypeError, ValueError):
         return False
+
+
+def _bar_color_for_rank(i: int) -> str:
+    """Highlight color for the composite-score ranking panel."""
+    if i == 0:
+        return "#4CAF50"
+    if i == 1:
+        return "#FF9800"
+    return "#2196F3"
 
 
 def _run_to_flat_dict(run: RunRecord) -> dict[str, Any]:

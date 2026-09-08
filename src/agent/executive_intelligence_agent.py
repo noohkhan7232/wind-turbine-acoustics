@@ -344,6 +344,16 @@ class ExecutiveFinding:
             "confidence": _jsonsafe(self.confidence),
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ExecutiveFinding":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            finding_type=data["finding_type"],
+            subject=data["subject"],
+            statement=data["statement"],
+            confidence=data["confidence"],
+        )
+
 
 @dataclass(frozen=True)
 class ExecutiveRecommendation:

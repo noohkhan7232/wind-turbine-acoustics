@@ -1007,24 +1007,9 @@ class WindTurbineDataset(Dataset):  # type: ignore[misc]
             return
 
         n = len(self._manifest)
-        all_idx = np.arange(n)
         labels = np.array([r.label for r in self._manifest])
 
-        # Group-by-source: derive a group key from source_path
-        if self.config.group_by_source:
-            groups = np.array([
-                Path(r.source_path).stem.rsplit("_", 1)[0]
-                if r.source_path else r.clip_id
-                for r in self._manifest
-            ])
-        else:
-            groups = np.array([str(i) for i in range(n)])
-
-        # Deduplicate groups so each source recording is assigned to one split
-        unique_groups = list(dict.fromkeys(groups.tolist()))
-        group_labels  = np.array([
-            labels[groups == g][0] for g in unique_groups
-        ])
+        groups, unique_groups, group_labels = self._derive_groups(n, labels)
         group_idx = np.arange(len(unique_groups))
 
         trainval_g, test_g = self._safe_split(
@@ -1042,11 +1027,49 @@ class WindTurbineDataset(Dataset):  # type: ignore[misc]
             random_state=self.config.random_seed + 1,
         )
 
-        # Map group assignments back to individual clips
-        train_set = {unique_groups[g] for g in train_g}
-        val_set   = {unique_groups[g] for g in val_g}
-        test_set  = {unique_groups[g] for g in test_g}
+        train_set, val_set, test_set = self._groups_to_sets(
+            unique_groups, train_g, val_g, test_g
+        )
+        counts = self._apply_split_assignment(groups, train_set, val_set, test_set)
 
+        logger.info(
+            "Split assigned: train=%d, val=%d, test=%d (total=%d)",
+            counts[SPLIT_TRAIN], counts[SPLIT_VAL], counts[SPLIT_TEST], n,
+        )
+
+    def _derive_groups(
+        self, n: int, labels: np.ndarray,
+    ) -> tuple[np.ndarray, list, np.ndarray]:
+        """Compute per-clip group keys, the unique groups, and per-group labels."""
+        # Group-by-source: derive a group key from source_path
+        if self.config.group_by_source:
+            groups = np.array([
+                Path(r.source_path).stem.rsplit("_", 1)[0]
+                if r.source_path else r.clip_id
+                for r in self._manifest
+            ])
+        else:
+            groups = np.array([str(i) for i in range(n)])
+
+        # Deduplicate groups so each source recording is assigned to one split
+        unique_groups = list(dict.fromkeys(groups.tolist()))
+        group_labels = np.array([
+            labels[groups == g][0] for g in unique_groups
+        ])
+        return groups, unique_groups, group_labels
+
+    @staticmethod
+    def _groups_to_sets(unique_groups: list, train_g, val_g, test_g) -> tuple[set, set, set]:
+        """Map group-index arrays back to sets of group keys."""
+        train_set = {unique_groups[g] for g in train_g}
+        val_set = {unique_groups[g] for g in val_g}
+        test_set = {unique_groups[g] for g in test_g}
+        return train_set, val_set, test_set
+
+    def _apply_split_assignment(
+        self, groups: np.ndarray, train_set: set, val_set: set, test_set: set,
+    ) -> dict:
+        """Assign ``split`` on every record and return per-split counts."""
         for record, group in zip(self._manifest, groups):
             if group in train_set:
                 record.split = SPLIT_TRAIN
@@ -1055,14 +1078,10 @@ class WindTurbineDataset(Dataset):  # type: ignore[misc]
             else:
                 record.split = SPLIT_TEST
 
-        counts = {
+        return {
             s: sum(1 for r in self._manifest if r.split == s)
             for s in (SPLIT_TRAIN, SPLIT_VAL, SPLIT_TEST)
         }
-        logger.info(
-            "Split assigned: train=%d, val=%d, test=%d (total=%d)",
-            counts[SPLIT_TRAIN], counts[SPLIT_VAL], counts[SPLIT_TEST], n,
-        )
 
     @staticmethod
     def _safe_split(

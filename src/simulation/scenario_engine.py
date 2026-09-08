@@ -288,39 +288,61 @@ class ScenarioConfig:
         if self.intervention_downtime_h < 0 or self.failure_downtime_h < 0:
             raise ValueError("downtime must be >= 0")
 
-        if self.scenario_type == ScenarioType.ACCELERATED_DEGRADATION.value:
-            if self.degradation_factor <= 1.0:
-                raise ValueError(
-                    "accelerated_degradation requires degradation_factor > 1"
-                )
-        elif self.scenario_type == ScenarioType.LOAD_REDUCTION.value:
-            if not (0.0 <= self.degradation_factor < 1.0):
-                raise ValueError(
-                    "load_reduction requires 0 <= degradation_factor < 1"
-                )
-        elif self.scenario_type == ScenarioType.MAINTENANCE_INTERVENTION.value:
-            if self.intervention_time is None or self.intervention_time < 0:
-                raise ValueError(
-                    "maintenance_intervention requires intervention_time >= 0"
-                )
-            if self.restoration_amount <= 0:
-                raise ValueError(
-                    "maintenance_intervention requires restoration_amount > 0"
-                )
-        elif self.scenario_type == ScenarioType.SUDDEN_FAULT.value:
-            if self.fault_time is None or self.fault_time < 0:
-                raise ValueError("sudden_fault requires fault_time >= 0")
-            if self.fault_magnitude <= 0:
-                raise ValueError("sudden_fault requires fault_magnitude > 0")
-        elif self.scenario_type == ScenarioType.CUSTOM.value:
-            if not self.overrides:
-                raise ValueError("custom requires a non-empty overrides mapping")
-            allowed = {f.name for f in dataclasses.fields(AssetSimulatorConfig)}
-            bad = set(self.overrides) - allowed
-            if bad:
-                raise ValueError(
-                    f"custom overrides contain unknown config fields: {sorted(bad)}"
-                )
+        validator = _SCENARIO_VALIDATORS.get(self.scenario_type)
+        if validator is not None:
+            validator(self)
+
+
+def _validate_accelerated_degradation(cfg: "ScenarioConfig") -> None:
+    if cfg.degradation_factor <= 1.0:
+        raise ValueError(
+            "accelerated_degradation requires degradation_factor > 1"
+        )
+
+
+def _validate_load_reduction(cfg: "ScenarioConfig") -> None:
+    if not (0.0 <= cfg.degradation_factor < 1.0):
+        raise ValueError(
+            "load_reduction requires 0 <= degradation_factor < 1"
+        )
+
+
+def _validate_maintenance_intervention(cfg: "ScenarioConfig") -> None:
+    if cfg.intervention_time is None or cfg.intervention_time < 0:
+        raise ValueError(
+            "maintenance_intervention requires intervention_time >= 0"
+        )
+    if cfg.restoration_amount <= 0:
+        raise ValueError(
+            "maintenance_intervention requires restoration_amount > 0"
+        )
+
+
+def _validate_sudden_fault(cfg: "ScenarioConfig") -> None:
+    if cfg.fault_time is None or cfg.fault_time < 0:
+        raise ValueError("sudden_fault requires fault_time >= 0")
+    if cfg.fault_magnitude <= 0:
+        raise ValueError("sudden_fault requires fault_magnitude > 0")
+
+
+def _validate_custom(cfg: "ScenarioConfig") -> None:
+    if not cfg.overrides:
+        raise ValueError("custom requires a non-empty overrides mapping")
+    allowed = {f.name for f in dataclasses.fields(AssetSimulatorConfig)}
+    bad = set(cfg.overrides) - allowed
+    if bad:
+        raise ValueError(
+            f"custom overrides contain unknown config fields: {sorted(bad)}"
+        )
+
+
+_SCENARIO_VALIDATORS = {
+    ScenarioType.ACCELERATED_DEGRADATION.value: _validate_accelerated_degradation,
+    ScenarioType.LOAD_REDUCTION.value: _validate_load_reduction,
+    ScenarioType.MAINTENANCE_INTERVENTION.value: _validate_maintenance_intervention,
+    ScenarioType.SUDDEN_FAULT.value: _validate_sudden_fault,
+    ScenarioType.CUSTOM.value: _validate_custom,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -876,34 +898,16 @@ class ScenarioEngine:
         name = cfg.name or cfg.scenario_type.replace("_", " ")
         parts: list[str] = [f"Scenario '{name}':"]
 
-        mean_d = float(np.mean(delta))
-        if abs(mean_d) < 0.05:
-            parts.append("negligible change in mean health")
-        elif mean_d > 0:
-            parts.append(f"mean health improved by {mean_d:.1f} points")
-        else:
-            parts.append(f"mean health worsened by {abs(mean_d):.1f} points")
+        parts.append(ScenarioEngine._summarise_health_change(float(np.mean(delta))))
 
-        if failure_avoided:
-            parts.append("and the projected failure is AVOIDED")
-        elif failure_induced:
-            parts.append("and a new failure is INDUCED")
-        elif not math.isnan(failure_time_delta):
-            if failure_time_delta > _EPS:
-                parts.append(f"failure deferred by {failure_time_delta:.1f} time units")
-            elif failure_time_delta < -_EPS:
-                parts.append(
-                    f"failure brought forward by {abs(failure_time_delta):.1f} "
-                    "time units"
-                )
-            else:
-                parts.append("failure timing unchanged")
+        failure_part = ScenarioEngine._summarise_failure_status(
+            failure_avoided, failure_induced, failure_time_delta)
+        if failure_part is not None:
+            parts.append(failure_part)
 
-        if not math.isnan(rul_delta) and not math.isinf(rul_delta):
-            if rul_delta > _EPS:
-                parts.append(f"RUL extended by {rul_delta:.1f}")
-            elif rul_delta < -_EPS:
-                parts.append(f"RUL shortened by {abs(rul_delta):.1f}")
+        rul_part = ScenarioEngine._summarise_rul_change(rul_delta)
+        if rul_part is not None:
+            parts.append(rul_part)
 
         if abs(risk_delta) >= 0.005:
             direction = "reduced" if risk_delta < 0 else "increased"
@@ -914,6 +918,46 @@ class ScenarioEngine:
             parts.append(f"and {verb} {abs(cost_impact):,.0f} in expected cost")
 
         return " ".join(parts) + "."
+
+    @staticmethod
+    def _summarise_health_change(mean_d: float) -> str:
+        """Describe the mean-health delta for :meth:`_summarise`."""
+        if abs(mean_d) < 0.05:
+            return "negligible change in mean health"
+        if mean_d > 0:
+            return f"mean health improved by {mean_d:.1f} points"
+        return f"mean health worsened by {abs(mean_d):.1f} points"
+
+    @staticmethod
+    def _summarise_failure_status(
+        failure_avoided: bool, failure_induced: bool, failure_time_delta: float,
+    ) -> "str | None":
+        """Describe the failure-status change for :meth:`_summarise`."""
+        if failure_avoided:
+            return "and the projected failure is AVOIDED"
+        if failure_induced:
+            return "and a new failure is INDUCED"
+        if not math.isnan(failure_time_delta):
+            if failure_time_delta > _EPS:
+                return f"failure deferred by {failure_time_delta:.1f} time units"
+            if failure_time_delta < -_EPS:
+                return (
+                    f"failure brought forward by {abs(failure_time_delta):.1f} "
+                    "time units"
+                )
+            return "failure timing unchanged"
+        return None
+
+    @staticmethod
+    def _summarise_rul_change(rul_delta: float) -> "str | None":
+        """Describe the RUL delta for :meth:`_summarise`."""
+        if math.isnan(rul_delta) or math.isinf(rul_delta):
+            return None
+        if rul_delta > _EPS:
+            return f"RUL extended by {rul_delta:.1f}"
+        if rul_delta < -_EPS:
+            return f"RUL shortened by {abs(rul_delta):.1f}"
+        return None
 
     # ------------------------------------------------------------------
     # Tracker integration

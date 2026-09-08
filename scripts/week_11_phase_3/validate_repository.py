@@ -61,6 +61,15 @@ def aggregate_status(statuses: Sequence[Status]) -> Status:
     return worst
 
 
+def _ratio_status(ratio: float, *, pass_at: float, warn_at: float) -> Status:
+    """Map a pass ratio to a :class:`Status` given PASS/WARNING cutoffs."""
+    if ratio >= pass_at:
+        return Status.PASS
+    if ratio >= warn_at:
+        return Status.WARNING
+    return Status.FAIL
+
+
 def freeze(data: Optional[Mapping[str, Any]]) -> Tuple[Tuple[str, Any], ...]:
     if not data:
         return ()
@@ -436,7 +445,7 @@ class RepositoryValidator:
         for path in iter_python_files(self.root):
             module = os.path.basename(path)[:-3]
             total += 1
-            if module.islower() and all(c.isalnum() or c == "_" for c in module):
+            if self._is_conforming_module_name(module):
                 conforming += 1
             tree = _parse(path)
             if tree is None:
@@ -444,18 +453,30 @@ class RepositoryValidator:
             for node in ast.walk(tree):
                 if isinstance(node, ast.ClassDef):
                     total += 1
-                    if node.name[:1].isupper() and "_" not in node.name:
+                    if self._is_conforming_class_name(node.name):
                         conforming += 1
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     total += 1
-                    if node.name.islower() or node.name.startswith("_"):
+                    if self._is_conforming_function_name(node.name):
                         conforming += 1
         ratio = conforming / total if total else 1.0
-        status = Status.PASS if ratio >= self.naming_threshold else (
-            Status.WARNING if ratio >= self.naming_threshold * 0.85 else Status.FAIL)
+        status = _ratio_status(
+            ratio, pass_at=self.naming_threshold, warn_at=self.naming_threshold * 0.85)
         return CheckResult("naming_convention", status, ratio,
                            f"naming conformance {ratio:.2%}",
                            details={"conforming": str(conforming), "total": str(total)})
+
+    @staticmethod
+    def _is_conforming_module_name(module: str) -> bool:
+        return module.islower() and all(c.isalnum() or c == "_" for c in module)
+
+    @staticmethod
+    def _is_conforming_class_name(name: str) -> bool:
+        return name[:1].isupper() and "_" not in name
+
+    @staticmethod
+    def _is_conforming_function_name(name: str) -> bool:
+        return name.islower() or name.startswith("_")
 
     def validate_complexity(self) -> CheckResult:
         max_complexity, hotspots = 0, 0

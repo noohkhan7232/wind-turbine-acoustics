@@ -1006,7 +1006,23 @@ class DecisionCopilotAgent:
         snap = context.snapshot
         port = context.portfolio
 
-        # Executive summary.
+        executive_summary = self._brief_executive_summary(snap, port, cur)
+        key_risks = self._brief_key_risks(snap, cfg)
+        opportunities = self._brief_opportunities(snap, cfg, cur)
+        recommendations = self._brief_recommendations(snap, port)
+        confidence_statement = self._brief_confidence_statement(port)
+
+        self._record()
+        return ExecutiveBrief(
+            executive_summary=executive_summary,
+            key_risks=tuple(key_risks),
+            opportunities=tuple(opportunities),
+            recommendations=tuple(recommendations),
+            confidence_statement=confidence_statement,
+        )
+
+    @staticmethod
+    def _brief_executive_summary(snap, port, cur: str) -> str:
         parts = []
         if snap is not None:
             parts.append(
@@ -1020,9 +1036,10 @@ class DecisionCopilotAgent:
                 f"{port.total_maintenance_cost:,.0f}, cutting fleet risk by "
                 f"{port.portfolio_risk_reduction_pct:.0f}% at an ROI of "
                 f"{port.total_roi:.0%}.")
-        executive_summary = " ".join(parts)
+        return " ".join(parts)
 
-        # Key risks.
+    @staticmethod
+    def _brief_key_risks(snap, cfg) -> list[str]:
         key_risks: list[str] = []
         if snap is not None and snap.assets:
             ranked = sorted(snap.assets,
@@ -1032,8 +1049,10 @@ class DecisionCopilotAgent:
                     f"{a.asset_id}: {cfg.risk_label(a.risk_score)} risk "
                     f"(score {a.risk_score:.2f}, "
                     f"{a.failure_probability:.0%} failure probability).")
+        return key_risks
 
-        # Opportunities.
+    @staticmethod
+    def _brief_opportunities(snap, cfg, cur: str) -> list[str]:
         opportunities: list[str] = []
         if snap is not None and snap.assets:
             by_sav = sorted(snap.assets,
@@ -1043,37 +1062,31 @@ class DecisionCopilotAgent:
                     opportunities.append(
                         f"{a.asset_id}: up to {cur} {a.expected_savings:,.0f} "
                         "in avoidable cost.")
+        return opportunities
 
-        # Recommendations.
+    @staticmethod
+    def _brief_recommendations(snap, port) -> list[str]:
         recommendations: list[str] = []
         if port is not None:
             recommendations.extend(port.recommendations)
         if not recommendations and snap is not None:
             recommendations.append(
                 "Review the critical assets and authorise inspection.")
+        return recommendations
 
-        # Confidence statement.
+    @staticmethod
+    def _brief_confidence_statement(port) -> str:
         if port is not None:
             conf = port.confidence_score
             qualifier = ("high" if conf >= 0.75 else
                          "moderate" if conf >= 0.5 else "limited")
-            confidence_statement = (
+            return (
                 f"Overall decision confidence is {qualifier} "
                 f"({conf:.2f}), reflecting data quality, coverage of at-risk "
                 "assets, and risk dispersion.")
-        else:
-            confidence_statement = (
-                "No decision portfolio was provided, so a portfolio confidence "
-                "score is unavailable.")
-
-        self._record()
-        return ExecutiveBrief(
-            executive_summary=executive_summary,
-            key_risks=tuple(key_risks),
-            opportunities=tuple(opportunities),
-            recommendations=tuple(recommendations),
-            confidence_statement=confidence_statement,
-        )
+        return (
+            "No decision portfolio was provided, so a portfolio confidence "
+            "score is unavailable.")
 
     # ------------------------------------------------------------------
     # Validation helpers

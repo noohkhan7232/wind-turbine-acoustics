@@ -88,6 +88,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -436,6 +437,7 @@ class MaintenanceDecisionAgent:
         self.config = config or MaintenanceDecisionConfig()
         self.tracker = experiment_tracker
         self._n_decisions = 0
+        self._lock = threading.Lock()
         logger.info(
             "MaintenanceDecisionAgent ready | maint=%.0f %s | fail=%.0f %s",
             self.config.maintenance_cost, self.config.currency,
@@ -520,7 +522,8 @@ class MaintenanceDecisionAgent:
             warnings=warnings,
         )
         self._log_decision(decision)
-        self._n_decisions += 1
+        with self._lock:
+            self._n_decisions += 1
         return decision
 
     def decide_from_pipeline(

@@ -390,6 +390,14 @@ class ScenarioRanking:
             "ranked": [[n, _jsonsafe(v)] for n, v in self.ranked],
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ScenarioRanking":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            criterion=data["criterion"],
+            ranked=tuple((n, v) for n, v in data["ranked"]),
+        )
+
 
 @dataclass(frozen=True)
 class ExecutivePlanningSummary:

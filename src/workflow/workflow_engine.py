@@ -40,6 +40,7 @@ import hashlib
 import json
 import logging
 import sys
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -1215,15 +1216,17 @@ class RuleEngine:
 
     def __init__(self, rules: Optional[Iterable[Rule]] = None) -> None:
         self._rules: Dict[str, Rule] = {}
+        self._lock = threading.Lock()
         for rule in rules or ():
             self.register(rule)
 
     def register(self, rule: Rule, *, overwrite: bool = False) -> None:
         if not isinstance(rule, Rule):
             raise WorkflowValidationError("Only Rule instances may be registered")
-        if rule.rule_id in self._rules and not overwrite:
-            raise RegistryError(f"Rule already registered: {rule.rule_id}")
-        self._rules[rule.rule_id] = rule
+        with self._lock:
+            if rule.rule_id in self._rules and not overwrite:
+                raise RegistryError(f"Rule already registered: {rule.rule_id}")
+            self._rules[rule.rule_id] = rule
 
     def get(self, rule_id: str) -> Rule:
         try:
@@ -1232,9 +1235,10 @@ class RuleEngine:
             raise RegistryError(f"Unknown rule: {rule_id}") from exc
 
     def remove(self, rule_id: str) -> None:
-        if rule_id not in self._rules:
-            raise RegistryError(f"Unknown rule: {rule_id}")
-        del self._rules[rule_id]
+        with self._lock:
+            if rule_id not in self._rules:
+                raise RegistryError(f"Unknown rule: {rule_id}")
+            del self._rules[rule_id]
 
     def list_rules(self) -> Tuple[Rule, ...]:
         return tuple(self._rules[k] for k in sorted(self._rules))
@@ -1394,15 +1398,17 @@ class WorkflowRegistry:
 
     def __init__(self) -> None:
         self._defs: Dict[str, WorkflowDefinition] = {}
+        self._lock = threading.Lock()
 
     def register_workflow(
         self, definition: WorkflowDefinition, *, overwrite: bool = False
     ) -> None:
         if not isinstance(definition, WorkflowDefinition):
             raise WorkflowValidationError("Only WorkflowDefinition instances may register")
-        if definition.workflow_id in self._defs and not overwrite:
-            raise RegistryError(f"Workflow already registered: {definition.workflow_id}")
-        self._defs[definition.workflow_id] = definition
+        with self._lock:
+            if definition.workflow_id in self._defs and not overwrite:
+                raise RegistryError(f"Workflow already registered: {definition.workflow_id}")
+            self._defs[definition.workflow_id] = definition
 
     def get_workflow(self, workflow_id: str) -> WorkflowDefinition:
         try:
@@ -1414,9 +1420,10 @@ class WorkflowRegistry:
         return tuple(self._defs[k] for k in sorted(self._defs))
 
     def remove_workflow(self, workflow_id: str) -> None:
-        if workflow_id not in self._defs:
-            raise RegistryError(f"Unknown workflow: {workflow_id}")
-        del self._defs[workflow_id]
+        with self._lock:
+            if workflow_id not in self._defs:
+                raise RegistryError(f"Unknown workflow: {workflow_id}")
+            del self._defs[workflow_id]
 
     def __len__(self) -> int:
         return len(self._defs)
@@ -1990,45 +1997,23 @@ class WorkflowEngine:
             # Parallel group: gather the maximal contiguous run sharing a group.
             group = step.parallel_group
             if group is not None:
-                end = cursor
-                while end < len(steps) and steps[end].parallel_group == group:
-                    end += 1
-                batch = steps[cursor:end]
-                (
-                    execution, results, history, context, group_ok, paused,
-                ) = self._run_parallel_group(
-                    execution, definition, batch, clk, actor, results, history,
-                    context, granted, completed_ids,
+                done, execution, results, history, context, outcome = (
+                    self._drive_parallel_step(
+                        execution, definition, steps, cursor, clk, actor,
+                        results, history, context, granted, completed_ids,
+                    )
                 )
-                if paused:
-                    return self._pause_for_approval(
-                        execution, results, history, context, clk, actor
-                    )
-                if not group_ok:
-                    return self._fail(
-                        execution, results, history, context, clk, actor,
-                        step=group, error=f"Parallel group {group!r} failed",
-                    )
-                cursor = end
+                if done:
+                    return outcome
+                cursor = outcome
                 continue
 
             # Approval checkpoint.
-            if step.requires_approval and step.step_id not in granted:
-                history = history.append(
-                    self._event(
-                        execution, clk, step=step.step_id, event="APPROVAL_REQUIRED",
-                        actor=actor, result="paused", history=history,
-                    )
-                )
-                execution = replace(
-                    execution, results=tuple(results), history=history,
-                    current_step=step.step_id, pending_approval_step=step.step_id,
-                    context_json=_canonical_json(context),
-                )
-                return self._transition(
-                    execution, WorkflowState.PAUSED, clk, event="PAUSED",
-                    result="awaiting_approval", actor=actor,
-                )
+            paused_execution = self._drive_approval_checkpoint(
+                execution, step, granted, clk, actor, results, history, context,
+            )
+            if paused_execution is not None:
+                return paused_execution
 
             # Guard evaluation.
             if not step.guard_passes(context):
@@ -2038,24 +2023,14 @@ class WorkflowEngine:
                 continue
 
             # Execute (with retry / timeout).
-            result, history = self._execute_step(
-                execution, step, clk, actor, history, context
+            done, execution, results, history, context, outcome = (
+                self._drive_execute_step(
+                    execution, step, index, cursor, clk, actor, results, history, context,
+                )
             )
-            results.append(result)
-            context = self._merge_output(context, step, result)
-
-            if result.status is StepStatus.COMPLETED:
-                cursor = self._advance_cursor(step, index, cursor, success=True)
-            else:
-                if step.optional:
-                    cursor = self._advance_cursor(step, index, cursor, success=True)
-                elif step.on_failure:
-                    cursor = index[step.on_failure[0]]
-                else:
-                    return self._fail(
-                        execution, results, history, context, clk, actor,
-                        step=step.step_id, error=result.error or "step failed",
-                    )
+            if done:
+                return outcome
+            cursor = outcome
 
         # All steps processed -> completed.
         execution = replace(
@@ -2066,6 +2041,88 @@ class WorkflowEngine:
             execution, WorkflowState.COMPLETED, clk, event="COMPLETED",
             result="completed", actor=actor,
         )
+
+    def _drive_parallel_step(
+        self, execution, definition, steps, cursor, clk, actor,
+        results, history, context, granted, completed_ids,
+    ):
+        """Handle a parallel-group step within :meth:`_drive`.
+
+        Returns ``(done, execution, results, history, context, outcome)``.
+        When ``done`` is ``True``, ``outcome`` is the :class:`WorkflowExecution`
+        to return from ``_drive``. Otherwise ``outcome`` is the new cursor.
+        """
+        step = steps[cursor]
+        group = step.parallel_group
+        end = cursor
+        while end < len(steps) and steps[end].parallel_group == group:
+            end += 1
+        batch = steps[cursor:end]
+        (
+            execution, results, history, context, group_ok, paused,
+        ) = self._run_parallel_group(
+            execution, definition, batch, clk, actor, results, history,
+            context, granted, completed_ids,
+        )
+        if paused:
+            return (True, execution, results, history, context,
+                    self._pause_for_approval(
+                        execution, results, history, context, clk, actor
+                    ))
+        if not group_ok:
+            return (True, execution, results, history, context,
+                    self._fail(
+                        execution, results, history, context, clk, actor,
+                        step=group, error=f"Parallel group {group!r} failed",
+                    ))
+        return False, execution, results, history, context, end
+
+    def _drive_approval_checkpoint(
+        self, execution, step, granted, clk, actor, results, history, context,
+    ):
+        """Return the PAUSED execution if ``step`` needs approval, else ``None``."""
+        if not (step.requires_approval and step.step_id not in granted):
+            return None
+        history = history.append(
+            self._event(
+                execution, clk, step=step.step_id, event="APPROVAL_REQUIRED",
+                actor=actor, result="paused", history=history,
+            )
+        )
+        execution = replace(
+            execution, results=tuple(results), history=history,
+            current_step=step.step_id, pending_approval_step=step.step_id,
+            context_json=_canonical_json(context),
+        )
+        return self._transition(
+            execution, WorkflowState.PAUSED, clk, event="PAUSED",
+            result="awaiting_approval", actor=actor,
+        )
+
+    def _drive_execute_step(
+        self, execution, step, index, cursor, clk, actor, results, history, context,
+    ):
+        """Execute one step and determine the next cursor or terminal outcome.
+
+        Returns ``(done, execution, results, history, context, outcome)`` with
+        the same convention as :meth:`_drive_parallel_step`.
+        """
+        result, history = self._execute_step(
+            execution, step, clk, actor, history, context
+        )
+        results.append(result)
+        context = self._merge_output(context, step, result)
+
+        if result.status is StepStatus.COMPLETED or step.optional:
+            return (False, execution, results, history, context,
+                     self._advance_cursor(step, index, cursor, success=True))
+        if step.on_failure:
+            return False, execution, results, history, context, index[step.on_failure[0]]
+        return (True, execution, results, history, context,
+                self._fail(
+                    execution, results, history, context, clk, actor,
+                    step=step.step_id, error=result.error or "step failed",
+                ))
 
     def _run_parallel_group(
         self, execution, definition, batch, clk, actor, results, history, context,

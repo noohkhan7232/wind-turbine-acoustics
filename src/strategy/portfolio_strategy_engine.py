@@ -76,6 +76,7 @@ from __future__ import annotations
 import logging
 import math
 import sys
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -720,6 +721,7 @@ class StrategicPortfolioEngine:
         self.config = config or StrategicPortfolioConfig()
         self.tracker = experiment_tracker
         self._n_runs = 0
+        self._lock = threading.Lock()
         logger.info("StrategicPortfolioEngine ready | sweep=%s..%s step=%s",
                     self.config.budget_start, self.config.budget_end,
                     self.config.budget_step)
@@ -1254,7 +1256,8 @@ class StrategicPortfolioEngine:
             currency=self.config.currency,
         )
         self._log_plan(plan)
-        self._n_runs += 1
+        with self._lock:
+            self._n_runs += 1
         return plan
 
     # ------------------------------------------------------------------

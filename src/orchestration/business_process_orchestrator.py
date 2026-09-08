@@ -1487,6 +1487,50 @@ class SimulationResult:
 
 
 @dataclass(frozen=True, slots=True)
+class _BusinessKPIAggregates:
+    """Intermediate per-batch sums/lists used by :meth:`BusinessKPIs.from_results`."""
+
+    completed: int
+    failed: int
+    rolled: int
+    total_auto: int
+    total_manual: int
+    total_steps: int
+    latencies: List[float]
+    approvals: int
+    escalations: int
+    on_track: int
+    cp_ratios: List[float]
+    util: List[float]
+
+
+def _business_kpi_aggregates(
+    results: Sequence["ProcessExecutionResult"],
+) -> _BusinessKPIAggregates:
+    """Compute the raw sums/lists that :meth:`BusinessKPIs.from_results` derives rates from."""
+    completed = sum(1 for r in results if r.state is ProcessState.COMPLETED)
+    failed = sum(1 for r in results if r.state in (ProcessState.FAILED, ProcessState.ROLLED_BACK))
+    rolled = sum(1 for r in results if r.rolled_back)
+    total_auto = sum(r.automated_steps for r in results)
+    total_manual = sum(r.manual_steps for r in results)
+    latencies = [rec.latency for r in results for rec in r.approval_records
+                 if rec.state is ApprovalState.APPROVED]
+    approvals = sum(len(r.approval_records) for r in results)
+    escalations = sum(r.escalations for r in results)
+    on_track = sum(1 for r in results if r.sla_status in
+                   (SLAStatus.ON_TRACK, SLAStatus.RECOVERED, SLAStatus.NOT_APPLICABLE))
+    cp_ratios = [r.critical_path_duration / r.makespan for r in results if r.makespan > 0]
+    util = [_safe_div(r.critical_path_duration, r.actual_duration) for r in results if r.actual_duration > 0]
+    return _BusinessKPIAggregates(
+        completed=completed, failed=failed, rolled=rolled,
+        total_auto=total_auto, total_manual=total_manual,
+        total_steps=total_auto + total_manual,
+        latencies=latencies, approvals=approvals, escalations=escalations,
+        on_track=on_track, cp_ratios=cp_ratios, util=util,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class BusinessKPIs:
     """Enterprise KPIs aggregated across many process executions."""
 
@@ -1509,36 +1553,23 @@ class BusinessKPIs:
         n = len(results)
         if n == 0:
             return cls()
-        completed = sum(1 for r in results if r.state is ProcessState.COMPLETED)
-        failed = sum(1 for r in results if r.state in (ProcessState.FAILED, ProcessState.ROLLED_BACK))
-        rolled = sum(1 for r in results if r.rolled_back)
-        total_auto = sum(r.automated_steps for r in results)
-        total_manual = sum(r.manual_steps for r in results)
-        total_steps = total_auto + total_manual
-        latencies = [rec.latency for r in results for rec in r.approval_records
-                     if rec.state is ApprovalState.APPROVED]
-        approvals = sum(len(r.approval_records) for r in results)
-        escalations = sum(r.escalations for r in results)
-        on_track = sum(1 for r in results if r.sla_status in
-                       (SLAStatus.ON_TRACK, SLAStatus.RECOVERED, SLAStatus.NOT_APPLICABLE))
-        cp_ratios = [r.critical_path_duration / r.makespan for r in results if r.makespan > 0]
-        util = [(_safe_div(r.critical_path_duration, r.actual_duration)) for r in results if r.actual_duration > 0]
-        success_rate = completed / n
-        sla_pct = on_track / n
-        rollback_pct = rolled / n
+        agg = _business_kpi_aggregates(results)
+        success_rate = agg.completed / n
+        sla_pct = agg.on_track / n
+        rollback_pct = agg.rolled / n
         return cls(
             process_success_rate=success_rate,
             average_duration=_mean([r.actual_duration for r in results]),
-            failure_rate=failed / n,
-            automation_pct=_safe_div(total_auto, total_steps),
-            manual_pct=_safe_div(total_manual, total_steps),
-            approval_latency=_mean(latencies),
-            escalation_pct=_safe_div(escalations, approvals),
+            failure_rate=agg.failed / n,
+            automation_pct=_safe_div(agg.total_auto, agg.total_steps),
+            manual_pct=_safe_div(agg.total_manual, agg.total_steps),
+            approval_latency=_mean(agg.latencies),
+            escalation_pct=_safe_div(agg.escalations, agg.approvals),
             rollback_pct=rollback_pct,
             sla_pct=sla_pct,
-            critical_path_pct=_mean(cp_ratios),
+            critical_path_pct=_mean(agg.cp_ratios),
             parallelism_pct=_mean([r.parallelism_ratio for r in results]),
-            process_utilization=_mean(util),
+            process_utilization=_mean(agg.util),
             business_efficiency=success_rate * sla_pct * (1.0 - rollback_pct),
         )
 
@@ -2142,66 +2173,33 @@ class BusinessProcessOrchestrator:
                                      "WAITING", self.default_actor, {})
                 continue
             if group.stage_type is StageType.APPROVAL:
-                for sid in group.step_ids:
-                    step = step_map[sid]
-                    chain = proc.get_chain(step.approval_chain_id)
-                    chain_state = self.approval_engine.run_full(
-                        chain, decision_provider=decision_provider, clock=clock)
-                    approval_records.extend(chain_state.records)
-                    escalations += sum(1 for r in chain_state.records
-                                       if r.state is ApprovalState.ESCALATED)
-                    history = self._emit(history, clock, proc.process_id, group.group_id,
-                                         "APPROVAL", self.default_actor,
-                                         {"chain": chain.chain_id, "state": chain_state.state.value})
-                    if chain_state.state is ApprovalState.REJECTED:
-                        rejected = True
-                        failed_step = sid
-                        break
+                history, escalations, rejected, group_failed_step = (
+                    self._run_approval_stage(
+                        group, step_map, proc, decision_provider, clock,
+                        history, approval_records, escalations,
+                    )
+                )
+                if group_failed_step is not None:
+                    failed_step = group_failed_step
                 if rejected:
                     break
                 continue
 
             # SEQUENTIAL / PARALLEL work stage.
-            stage_failed = False
-            for sid in group.step_ids:
-                step = step_map[sid]
-                record = self._run_step(step, ctx)
-                step_results.append(record)
-                history = self._emit(history, clock, proc.process_id, group.group_id,
-                                     "STEP_COMPLETED" if record.succeeded else "STEP_FAILED",
-                                     self.default_actor, {"step": sid, "status": record.status})
-                if record.succeeded:
-                    completed.append(sid)
-                else:
-                    failed_step = sid
-                    stage_failed = True
-            # Model concurrency: the stage costs its longest member.
-            clock.advance(group.estimated_duration)
+            history, stage_failed, group_failed_step = self._run_work_stage(
+                group, step_map, ctx, clock, history, proc, step_results, completed,
+            )
+            if group_failed_step is not None:
+                failed_step = group_failed_step
             if stage_failed:
                 break
 
         finished_at = clock.now()
         actual_duration = max(0.0, finished_at - start_time)
         expected = proc.sla.expected_duration if proc.sla else plan.critical_path_duration
-        rolled_back = False
-        compensated = False
-
-        if rejected:
-            state = ProcessState.FAILED
-            error = f"approval rejected at step {failed_step}"
-        elif failed_step is not None:
-            error = f"step {failed_step} failed"
-            if self.enable_rollback:
-                self.rollback_engine.rollback_plan(proc, failed_step, completed)
-                rolled_back = True
-                comp = self.rollback_engine.compensation_plan(proc)
-                compensated = bool(comp.compensations)
-                state = ProcessState.ROLLED_BACK
-            else:
-                state = ProcessState.FAILED
-        else:
-            state = ProcessState.COMPLETED
-            error = ""
+        state, error, rolled_back, compensated = self._resolve_final_state(
+            rejected, failed_step, completed, proc,
+        )
 
         sla_report = self.sla_engine.evaluate(proc.sla, actual_duration)
         history = self._emit(history, clock, proc.process_id, "",
@@ -2235,6 +2233,82 @@ class BusinessProcessOrchestrator:
             compensated=compensated,
             error=error,
         )
+
+    def _run_approval_stage(
+        self, group, step_map, proc, decision_provider, clock,
+        history, approval_records, escalations,
+    ):
+        """Run an APPROVAL stage group.
+
+        Mutates ``approval_records`` in place (extends it) and returns
+        ``(history, escalations, rejected, failed_step)``.
+        """
+        rejected = False
+        failed_step = None
+        for sid in group.step_ids:
+            step = step_map[sid]
+            chain = proc.get_chain(step.approval_chain_id)
+            chain_state = self.approval_engine.run_full(
+                chain, decision_provider=decision_provider, clock=clock)
+            approval_records.extend(chain_state.records)
+            escalations += sum(1 for r in chain_state.records
+                               if r.state is ApprovalState.ESCALATED)
+            history = self._emit(history, clock, proc.process_id, group.group_id,
+                                 "APPROVAL", self.default_actor,
+                                 {"chain": chain.chain_id, "state": chain_state.state.value})
+            if chain_state.state is ApprovalState.REJECTED:
+                rejected = True
+                failed_step = sid
+                break
+        return history, escalations, rejected, failed_step
+
+    def _run_work_stage(
+        self, group, step_map, ctx, clock, history, proc, step_results, completed,
+    ):
+        """Run a SEQUENTIAL/PARALLEL work stage group.
+
+        Mutates ``step_results`` and ``completed`` in place and returns
+        ``(history, stage_failed, failed_step)``.
+        """
+        stage_failed = False
+        failed_step = None
+        for sid in group.step_ids:
+            step = step_map[sid]
+            record = self._run_step(step, ctx)
+            step_results.append(record)
+            history = self._emit(history, clock, proc.process_id, group.group_id,
+                                 "STEP_COMPLETED" if record.succeeded else "STEP_FAILED",
+                                 self.default_actor, {"step": sid, "status": record.status})
+            if record.succeeded:
+                completed.append(sid)
+            else:
+                failed_step = sid
+                stage_failed = True
+        # Model concurrency: the stage costs its longest member.
+        clock.advance(group.estimated_duration)
+        return history, stage_failed, failed_step
+
+    def _resolve_final_state(self, rejected, failed_step, completed, proc):
+        """Resolve the terminal state/error/rollback flags after the group loop."""
+        rolled_back = False
+        compensated = False
+        if rejected:
+            state = ProcessState.FAILED
+            error = f"approval rejected at step {failed_step}"
+        elif failed_step is not None:
+            error = f"step {failed_step} failed"
+            if self.enable_rollback:
+                self.rollback_engine.rollback_plan(proc, failed_step, completed)
+                rolled_back = True
+                comp = self.rollback_engine.compensation_plan(proc)
+                compensated = bool(comp.compensations)
+                state = ProcessState.ROLLED_BACK
+            else:
+                state = ProcessState.FAILED
+        else:
+            state = ProcessState.COMPLETED
+            error = ""
+        return state, error, rolled_back, compensated
 
     def _run_step(self, step: ProcessStep, context: Mapping[str, Any]) -> StepExecutionRecord:
         definition = self._workflow_provider(step.workflow_ref)

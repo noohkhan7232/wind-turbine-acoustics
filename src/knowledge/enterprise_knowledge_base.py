@@ -55,6 +55,7 @@ import json
 import logging
 import re
 import sys
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -354,6 +355,16 @@ class KnowledgeCollection:
             "metadata": dict(self.metadata),
         }
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "KnowledgeCollection":
+        """Reconstruct from a dictionary produced by :meth:`to_dict`."""
+        return cls(
+            name=data["name"],
+            kind=data["kind"],
+            document_ids=tuple(data["document_ids"]),
+            metadata=dict(data.get("metadata", {})),
+        )
+
 
 @dataclass(frozen=True)
 class KnowledgeStatistics:
@@ -500,6 +511,7 @@ class EnterpriseKnowledgeBase:
         self._documents: dict[str, KnowledgeDocument] = {}
         self._collections: dict[str, KnowledgeCollection] = {}
         self._n_ops = 0
+        self._lock = threading.Lock()
         logger.info("EnterpriseKnowledgeBase ready")
 
     # ------------------------------------------------------------------
@@ -518,11 +530,12 @@ class EnterpriseKnowledgeBase:
         """
         if not isinstance(document, KnowledgeDocument):
             raise TypeError("register_document requires a KnowledgeDocument")
-        if document.document_id in self._documents:
-            raise ValueError(
-                f"duplicate document_id '{document.document_id}'")
-        self._documents[document.document_id] = document
-        self._record()
+        with self._lock:
+            if document.document_id in self._documents:
+                raise ValueError(
+                    f"duplicate document_id '{document.document_id}'")
+            self._documents[document.document_id] = document
+            self._record()
 
     def remove_document(self, document_id: str) -> KnowledgeDocument:
         """Remove and return a document by id.
@@ -536,10 +549,11 @@ class EnterpriseKnowledgeBase:
         Raises:
             KeyError: When the id is not present.
         """
-        if document_id not in self._documents:
-            raise KeyError(f"unknown document_id '{document_id}'")
-        self._record()
-        return self._documents.pop(document_id)
+        with self._lock:
+            if document_id not in self._documents:
+                raise KeyError(f"unknown document_id '{document_id}'")
+            self._record()
+            return self._documents.pop(document_id)
 
     def get_document(self, document_id: str) -> KnowledgeDocument:
         """Return a document by id.

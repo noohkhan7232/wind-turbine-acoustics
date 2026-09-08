@@ -84,6 +84,31 @@ class QualityContext:
         )
 
 
+def _dataclass_serializable(node: ast.ClassDef) -> Optional[bool]:
+    """Classify a class node for the json_serialization gate.
+
+    Returns ``None`` if ``node`` is not a ``@dataclass``, otherwise ``True``
+    if it defines both ``to_dict`` and ``from_dict``, else ``False``.
+    """
+    is_dc = any(
+        (isinstance(d, ast.Name) and d.id == "dataclass") or
+        (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "dataclass")
+        for d in node.decorator_list)
+    if not is_dc:
+        return None
+    methods = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
+    return {"to_dict", "from_dict"} <= methods
+
+
+def _ratio_status(ratio: float, *, pass_at: float, warn_at: float) -> Status:
+    """Map a pass ratio to a :class:`Status` given PASS/WARNING cutoffs."""
+    if ratio >= pass_at:
+        return Status.PASS
+    if ratio >= warn_at:
+        return Status.WARNING
+    return Status.FAIL
+
+
 class QualityGate:
     """Runs the configured quality gates and computes a quality score."""
 
@@ -211,20 +236,16 @@ class QualityGate:
             for node in ast.walk(tree):
                 if not isinstance(node, ast.ClassDef):
                     continue
-                is_dc = any(
-                    (isinstance(d, ast.Name) and d.id == "dataclass") or
-                    (isinstance(d, ast.Call) and isinstance(d.func, ast.Name) and d.func.id == "dataclass")
-                    for d in node.decorator_list)
-                if not is_dc:
+                result = _dataclass_serializable(node)
+                if result is None:
                     continue
                 dataclasses_total += 1
-                methods = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
-                if {"to_dict", "from_dict"} <= methods:
+                if result:
                     serializable += 1
         if dataclasses_total == 0:
             return CheckResult("json_serialization", Status.WARNING, 0.5, "no dataclasses found")
         ratio = serializable / dataclasses_total
-        status = Status.PASS if ratio >= 0.9 else (Status.WARNING if ratio >= 0.6 else Status.FAIL)
+        status = _ratio_status(ratio, pass_at=0.9, warn_at=0.6)
         return CheckResult("json_serialization", status, ratio,
                            f"{serializable}/{dataclasses_total} dataclasses serialisable")
 

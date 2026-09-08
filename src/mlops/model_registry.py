@@ -137,52 +137,19 @@ class DefaultPromotionPolicy:
 
         gated_stage = request.to_stage in (ModelStage.STAGING, ModelStage.PRODUCTION)
 
-        # Transition validity.
-        transition_ok = request.to_stage in ALLOWED_TRANSITIONS.get(request.from_stage, ())
-        checks["transition_valid"] = transition_ok
-        if not transition_ok:
-            reasons.append(
-                f"Invalid transition {request.from_stage.value} -> {request.to_stage.value}"
-            )
+        transition_ok = self._check_transition(request, checks, reasons)
 
-        # Validation complete.
         if gated_stage:
-            validation_ok = bool(candidate.validation_passed)
-            checks["validation_complete"] = validation_ok
-            if not validation_ok:
-                reasons.append("Validation has not been completed for this version")
+            self._check_gated_stage(candidate, request, checks, reasons)
 
-            approval_ok = request.is_approved
-            checks["approval_exists"] = approval_ok
-            if not approval_ok:
-                reasons.append("No approver recorded for the promotion request")
-
-        # Metric improvement.
         if request.require_metric_improvement and baseline is not None:
-            improved = self._metric_not_worse(request, candidate, baseline)
-            checks["metric_improved"] = improved
-            if not improved:
-                reasons.append(
-                    f"Primary metric {request.primary_metric!r} did not improve over baseline"
-                )
+            self._check_metric_improvement(request, candidate, baseline, checks, reasons)
 
-        # Latency budget.
         if request.max_latency_ms is not None:
-            latency_ok = candidate.latency_ms <= request.max_latency_ms
-            checks["latency_acceptable"] = latency_ok
-            if not latency_ok:
-                reasons.append(
-                    f"Latency {candidate.latency_ms}ms exceeds budget {request.max_latency_ms}ms"
-                )
+            self._check_latency_budget(request, candidate, checks, reasons)
 
-        # Memory budget.
         if request.max_memory_mb is not None:
-            memory_ok = candidate.memory_mb <= request.max_memory_mb
-            checks["memory_acceptable"] = memory_ok
-            if not memory_ok:
-                reasons.append(
-                    f"Memory {candidate.memory_mb}MB exceeds budget {request.max_memory_mb}MB"
-                )
+            self._check_memory_budget(request, candidate, checks, reasons)
 
         approved = all(checks.values()) if checks else transition_ok
         status = PromotionStatus.APPROVED if approved else PromotionStatus.REJECTED
@@ -200,6 +167,73 @@ class DefaultPromotionPolicy:
             decided_at=decided_at,
             decided_by=request.approved_by or request.requested_by,
         )
+
+    @staticmethod
+    def _check_transition(
+        request: PromotionRequest, checks: Dict[str, bool], reasons: List[str],
+    ) -> bool:
+        """Validate the requested stage transition. Returns ``transition_ok``."""
+        transition_ok = request.to_stage in ALLOWED_TRANSITIONS.get(request.from_stage, ())
+        checks["transition_valid"] = transition_ok
+        if not transition_ok:
+            reasons.append(
+                f"Invalid transition {request.from_stage.value} -> {request.to_stage.value}"
+            )
+        return transition_ok
+
+    @staticmethod
+    def _check_gated_stage(
+        candidate: ModelVersion, request: PromotionRequest,
+        checks: Dict[str, bool], reasons: List[str],
+    ) -> None:
+        """Validation-complete and approval-exists gates for staging/production."""
+        validation_ok = bool(candidate.validation_passed)
+        checks["validation_complete"] = validation_ok
+        if not validation_ok:
+            reasons.append("Validation has not been completed for this version")
+
+        approval_ok = request.is_approved
+        checks["approval_exists"] = approval_ok
+        if not approval_ok:
+            reasons.append("No approver recorded for the promotion request")
+
+    def _check_metric_improvement(
+        self, request: PromotionRequest, candidate: ModelVersion,
+        baseline: ModelVersion, checks: Dict[str, bool], reasons: List[str],
+    ) -> None:
+        """Primary-metric-did-not-regress gate."""
+        improved = self._metric_not_worse(request, candidate, baseline)
+        checks["metric_improved"] = improved
+        if not improved:
+            reasons.append(
+                f"Primary metric {request.primary_metric!r} did not improve over baseline"
+            )
+
+    @staticmethod
+    def _check_latency_budget(
+        request: PromotionRequest, candidate: ModelVersion,
+        checks: Dict[str, bool], reasons: List[str],
+    ) -> None:
+        """Latency-budget gate."""
+        latency_ok = candidate.latency_ms <= request.max_latency_ms
+        checks["latency_acceptable"] = latency_ok
+        if not latency_ok:
+            reasons.append(
+                f"Latency {candidate.latency_ms}ms exceeds budget {request.max_latency_ms}ms"
+            )
+
+    @staticmethod
+    def _check_memory_budget(
+        request: PromotionRequest, candidate: ModelVersion,
+        checks: Dict[str, bool], reasons: List[str],
+    ) -> None:
+        """Memory-budget gate."""
+        memory_ok = candidate.memory_mb <= request.max_memory_mb
+        checks["memory_acceptable"] = memory_ok
+        if not memory_ok:
+            reasons.append(
+                f"Memory {candidate.memory_mb}MB exceeds budget {request.max_memory_mb}MB"
+            )
 
     @staticmethod
     def _metric_not_worse(

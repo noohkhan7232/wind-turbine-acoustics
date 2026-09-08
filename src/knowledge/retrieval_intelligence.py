@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -874,6 +875,7 @@ class RetrievalEngine:
         self._config = config or RetrievalConfig()
         self._content_lookup: Dict[str, str] = dict(content_lookup or {})
         self._clock = clock
+        self._lock = threading.Lock()
 
     # -- properties ---------------------------------------------------------
     @property
@@ -936,9 +938,11 @@ class RetrievalEngine:
         for doc in documents:
             self.vector_engine.add_document(doc)
             try:
-                self._content_lookup[_doc_id(doc)] = _doc_text(doc)
+                doc_id, content = _doc_id(doc), _doc_text(doc)
             except VectorSearchError:
                 continue
+            with self._lock:
+                self._content_lookup[doc_id] = content
 
     # -- content resolution -------------------------------------------------
     def _content_for(self, document_id: str, metadata: Mapping[str, Any]) -> str:

@@ -41,6 +41,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Final
@@ -137,6 +138,7 @@ class Denoiser:
     def __init__(self, config: DenoiserConfig | None = None) -> None:
         self.config = config or DenoiserConfig()
         self.intermediate: dict[str, np.ndarray] = {}
+        self._lock = threading.Lock()
         if not self.config.enable_logging:
             logger.setLevel(logging.CRITICAL)
         if self.config.wavelet_name not in SUPPORTED_WAVELETS:
@@ -202,8 +204,9 @@ class Denoiser:
         floored = np.maximum(subtracted, cfg.spectral_floor * magnitude)
 
         if cfg.save_intermediate_results:
-            self.intermediate["noise_magnitude"] = noise_magnitude
-            self.intermediate["stft_magnitude"] = magnitude
+            with self._lock:
+                self.intermediate["noise_magnitude"] = noise_magnitude
+                self.intermediate["stft_magnitude"] = magnitude
 
         _, reconstructed = sps.istft(
             floored * np.exp(1j * phase), fs=cfg.sample_rate,
