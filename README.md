@@ -469,17 +469,81 @@ boundaries — and testing becomes cheap, portable and reliable.
 The platform was built **additively** across twelve weeks: each week extended the system without
 modifying its predecessors, and the full test suite re-verifies every prior layer on each run.
 
+### 12.1 Origin: a wind turbine acoustic monitoring project
+
+The project did not start as an enterprise platform. It started narrow, as a **wind turbine acoustic
+condition-monitoring system**: the plan was to detect bearing, blade and gearbox faults from
+nacelle-microphone audio using a denoising and feature-engineering pipeline feeding a supervised
+classifier. That original scope shaped the first four weeks and is the reason the repository's data
+pipeline, audio preprocessing, and model zoo are built the way they are — and it is also the reason the
+platform's numerical core stays lightweight and dependency-minimal today, a discipline that carried
+forward long after the scope grew far beyond acoustics.
+
+Each phase below is a real pivot, not a relabeling: every week kept the previous weeks' code and tests
+untouched and added a new capability on top, so the platform's history is legible directly from its
+layers.
+
+- **Weeks 1–4 — Wind Turbine Acoustic Monitoring (the original plan).** Built the acoustic data
+  pipeline (dataset, split management, dataloaders), a denoising and feature-engineering benchmark
+  (wavelet denoising, Mel/MFCC/CQT features), and a full fault-classification model zoo (CNN, CNN-BiLSTM,
+  CNN-BiLSTM-Attention, ResNet, Transformer, plus an anomaly autoencoder) driven by a shared trainer and
+  model registry. This phase answered one question: *what is wrong with this machine right now?*
+
+- **Week 5 — Predictive Maintenance Intelligence.** The scope's first real pivot: from "classify the
+  current fault" to "prognose and prescribe." Added a Health Index Engine, a Health Trend Analyzer, a
+  Remaining-Useful-Life (RUL) predictor with propagated uncertainty, a Failure Risk Estimator, and a
+  cost-aware Maintenance Decision Agent — five composable engines answering *how much longer can this
+  machine run, and what should be done about it?*
+
+- **Week 6 — Fleet Digital Twin & Portfolio Intelligence.** Scaled from one asset to a fleet: an
+  asset-state simulator, a what-if scenario engine, and a fleet-level digital twin that rolls up
+  per-asset outcomes into portfolio risk, cost and health metrics — because a real operator manages many
+  turbines under one budget, not one machine in isolation.
+
+- **Week 7 — Decision Intelligence.** Added a Monte Carlo risk engine, an Executive Decision Engine that
+  turns a fleet snapshot into a budget-constrained maintenance portfolio, and a Strategic Portfolio
+  Optimization Engine that recommends *how much to spend in the first place* — moving the platform from
+  predictive analytics to accountable, budget-bound decision-making.
+
+- **Week 8 — Agentic Decision Intelligence.** The second major pivot: the platform gained the ability to
+  *reason about its own outputs*. A Decision Copilot Agent, a Root Cause Analysis Agent, a Scenario
+  Planning Agent and an Executive Intelligence Agent were added, along with the first REST API — all
+  deterministic and rule-governed, with no language model in the reasoning path.
+
+- **Week 9 — Knowledge Intelligence (RAG).** Introduced the platform's institutional memory: an
+  enterprise knowledge base, a vector search engine, a retrieval-intelligence layer, a knowledge-driven
+  agent, and an executive RAG copilot — evidence-grounded answering over a versioned document corpus,
+  built lexically first and forward-compatible with embeddings.
+
+- **Week 10 — Enterprise Operational Infrastructure.** The platform could reason; now it could *act*. A
+  workflow engine, a business process orchestrator, an event bus, a scheduler/automation engine, and an
+  integration layer were added, forming a complete control plane that turns a recommendation into
+  governed, auditable action.
+
+- **Week 11 — Production-Engineering Substrate.** Five phases in one week: MLOps (model/experiment
+  lifecycle), production monitoring (drift and quality detection), CI/CD (validation and release
+  gating — the same pipeline this repository's own tests run against), deployment (containerised
+  rollout), and observability (metrics, tracing, incident management, and a quantitative
+  production-readiness score).
+
+- **Week 12 — Research, Portfolio, Validation, Release.** The final phase turned the twelve weeks of
+  engineering into a presentable, citable, auditable artifact: an IEEE-style research paper, GitHub and
+  portfolio documentation, demonstration assets, an engineering validation package, and the v1.0.0
+  release with a measured repository audit — the state the project is in today.
+
+### 12.2 Milestone summary
+
 | Weeks | Milestone |
 |-------|-----------|
-| **1–4** | Platform foundations: domain contracts, layered structure, and the architectural invariants (dependency direction, composition-only integration) that every later week builds on. |
-| **5** | **Enterprise AI Layer** — the platform's AI surface established on the foundation contracts. |
-| **6** | **Enterprise Analytics** — aggregation, percentiles, windows and trend analysis over operational data. |
-| **7** | **Decision Intelligence** — results framed for decisions and carried toward action with provenance. |
-| **8** | **Executive Dashboard** — composed operational snapshots with graded summaries. |
-| **9** | **Knowledge Intelligence (RAG)** — evidence-grounded answering over versioned corpora. |
-| **10** | **Production AI Platform** — the capability layers consolidated into a coherent, operable platform. |
+| **1–4** | **Wind Turbine Acoustic Monitoring** (original plan) — audio pipeline, denoising/feature benchmark, and a fault-classification model zoo on the foundation contracts every later week builds on. |
+| **5** | **Predictive Maintenance Intelligence** — health index, RUL, failure risk and a cost-aware maintenance decision agent for a single asset. |
+| **6** | **Fleet Digital Twin & Portfolio Intelligence** — scenario simulation and portfolio-level rollups across a fleet, not one machine. |
+| **7** | **Decision Intelligence** — Monte Carlo risk, budget-constrained executive decisioning, and strategic portfolio optimization. |
+| **8** | **Agentic Decision Intelligence** — copilot, root-cause, scenario-planning and executive agents, plus the first REST API. |
+| **9** | **Knowledge Intelligence (RAG)** — evidence-grounded answering over a versioned document corpus. |
+| **10** | **Enterprise Operational Infrastructure** — workflow engine, orchestrator, event bus, scheduler and integration layer: the control plane that turns decisions into action. |
 | **11** | **Production-engineering substrate**, five phases: Enterprise MLOps → Production Monitoring → CI/CD → Deployment → Observability — implemented in code and verified by the deterministic suite. |
-| **12** | **Research, Portfolio, Validation, Production Release**, five phases: IEEE-style research paper → GitHub & portfolio documentation → demonstration assets → engineering validation package → the v1.0.0 release and repository audit. |
+| **12** | **Research, Portfolio, Validation, Production Release**, five phases: IEEE-style research paper → GitHub & portfolio documentation → demonstration assets → engineering validation package → the v1.0.0 release and repository audit — the platform as it exists today. |
 
 The journey is depicted in the repository's timeline figure and summarised in
 [`week12_phase5_release/final_engineering_summary.md`](week12_phase5_release/final_engineering_summary.md).
