@@ -1145,3 +1145,29 @@ class TestRobustness:
         )
         mgr = DataLoaderManager(ds_cfg, dl_cfg)
         assert mgr is not None
+
+@pytest.mark.parametrize("benchmark", [False, True])
+def test_loader_cli_runs_real_features(features_dir, caplog, benchmark):
+    from src.training.dataloader import main
+
+    args = ["--features", str(features_dir), "--batch-size", "2", "--workers", "0"]
+    if benchmark:
+        args += ["--benchmark", "--n-batches", "2"]
+    with caplog.at_level("INFO"):
+        assert main(args) == 0
+    assert "Loaders ready" in caplog.text
+    assert ("Benchmark:" in caplog.text) is benchmark
+
+
+def test_loader_cli_reports_missing_features(tmp_path, caplog):
+    from src.training.dataloader import main
+
+    assert main(["--features", str(tmp_path / "missing")]) == 1
+    assert "Failed:" in caplog.text
+
+
+def test_loader_cli_reports_invalid_batch_size(features_dir, caplog):
+    from src.training.dataloader import main
+
+    assert main(["--features", str(features_dir), "--batch-size", "invalid"]) == 1
+    assert "Failed:" in caplog.text

@@ -669,3 +669,76 @@ class TestRealModelConstruction:
         assert len(results) == 1
         # Real model has a real parameter count
         assert results[0].value("n_parameters") > 0
+
+class TestEvaluationMetricContracts:
+    """Validate the shared evaluator against hand-calculated outcomes."""
+
+    def test_classification_and_confusion_agree(self):
+        from src.utils.metrics import MetricsConfig, MetricsEvaluator
+
+        evaluator = MetricsEvaluator(MetricsConfig(class_names=("normal", "bearing", "gearbox")))
+        truth = np.array([0, 0, 1, 1, 2, 2])
+        predicted = np.array([0, 1, 1, 1, 0, 2])
+        metrics = evaluator.classification_metrics(truth, predicted)
+        assert metrics["accuracy"] == pytest.approx(2 / 3)
+        assert metrics["f1_macro"] == pytest.approx(59 / 90)
+        assert np.isnan(metrics["roc_auc_macro"])
+        counts = evaluator.confusion_matrix(truth, predicted)
+        np.testing.assert_array_equal(counts.values, [[1, 1, 0], [0, 2, 0], [1, 0, 1]])
+        np.testing.assert_allclose(evaluator.confusion_matrix(truth, predicted, True).sum(axis=1), 1)
+        per_class = evaluator.per_class_metrics(truth, predicted)
+        assert list(per_class.index) == ["normal", "bearing", "gearbox"]
+        assert per_class["support"].tolist() == [2, 2, 2]
+        assert per_class.loc["bearing", "recall"] == 1
+        assert per_class.loc["bearing", "f1"] == pytest.approx(0.8)
+
+    def test_perfect_probabilities_have_perfect_auc(self):
+        from src.utils.metrics import MetricsConfig, MetricsEvaluator
+
+        evaluator = MetricsEvaluator(MetricsConfig(class_names=("normal", "bearing", "gearbox")))
+        truth = np.array([0, 1, 2, 0, 1, 2])
+        probabilities = np.eye(3)[truth] * 0.8 + 0.2 / 3
+        metrics = evaluator.classification_metrics(truth, truth, probabilities)
+        assert metrics["roc_auc_macro"] == pytest.approx(1)
+        assert metrics["pr_auc_macro"] == pytest.approx(1)
+
+    def test_latency_counts_episodes_and_misses(self):
+        from src.utils.metrics import MetricsEvaluator
+
+        result = MetricsEvaluator.fault_detection_latency(
+            [0, 1, 1, 0, 2, 2, 0, 1], [1, 0, 1, 0, 0, 0, 0, 1], 0.5)
+        assert result == {"episodes": 3, "latencies_seconds": [0.5, 0.0],
+                          "mean_latency_seconds": 0.25, "missed_episodes": 1,
+                          "detection_rate": 2 / 3}
+        timing = MetricsEvaluator.mean_time_to_detection([1, 3, 5, 8], [2, np.nan, 4, 10])
+        assert timing["detected_events"] == 2
+        assert timing["missed_events"] == 2
+        assert timing["detection_rate"] == 0.5
+        assert timing["mttd_seconds"] == 1.5
+        assert timing["median_ttd_seconds"] == 1.5
+
+    @pytest.mark.parametrize("truth,predicted,duration", [([1], [], 1), ([1], [1], 0)])
+    def test_latency_rejects_invalid_timelines(self, truth, predicted, duration):
+        from src.utils.metrics import MetricsEvaluator
+        with pytest.raises(ValueError):
+            MetricsEvaluator.fault_detection_latency(truth, predicted, duration)
+
+    def test_bootstrap_is_reproducible_and_perfect_interval_collapses(self):
+        from src.utils.metrics import MetricsConfig, MetricsEvaluator
+
+        evaluator = MetricsEvaluator(MetricsConfig(bootstrap_iterations=50, random_seed=7))
+        accuracy = lambda truth, predicted: float(np.mean(truth == predicted))
+        truth = np.array([0, 0, 1, 1, 2, 2])
+        predicted = np.array([0, 1, 1, 1, 0, 2])
+        first = evaluator.bootstrap_confidence_interval(truth, predicted, accuracy)
+        assert first == evaluator.bootstrap_confidence_interval(truth, predicted, accuracy)
+        assert 0 <= first["lower"] <= first["mean"] <= first["upper"] <= 1
+        perfect = evaluator.bootstrap_confidence_interval(truth, truth, accuracy)
+        assert perfect["mean"] == perfect["lower"] == perfect["upper"] == 1
+        assert perfect["std"] == 0
+
+    @pytest.mark.parametrize("truth,predicted", [([], []), ([0, 1], [0])])
+    def test_classification_rejects_invalid_labels(self, truth, predicted):
+        from src.utils.metrics import MetricsEvaluator
+        with pytest.raises(ValueError):
+            MetricsEvaluator().classification_metrics(truth, predicted)
