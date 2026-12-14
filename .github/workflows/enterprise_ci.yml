@@ -21,10 +21,6 @@ jobs:
     timeout-minutes: 30
     env:
       PYTHONDONTWRITEBYTECODE: "1"
-      PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
-      COVERAGE_FILE: ${{ runner.temp }}/.coverage
-      MPLCONFIGDIR: ${{ runner.temp }}/matplotlib
-      NUMBA_CACHE_DIR: ${{ runner.temp }}/numba
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
@@ -36,6 +32,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Initialize Temporary Paths
+        run: |
+          {
+            echo "PYTHONPYCACHEPREFIX=$RUNNER_TEMP/pycache"
+            echo "COVERAGE_FILE=$RUNNER_TEMP/.coverage"
+            echo "MPLCONFIGDIR=$RUNNER_TEMP/matplotlib"
+            echo "NUMBA_CACHE_DIR=$RUNNER_TEMP/numba"
+          } >> "$GITHUB_ENV"
 
       - name: Dependency Install
         run: |
@@ -73,7 +78,7 @@ jobs:
       - name: Quality Gate
         run: |
           COV=$(cat "$RUNNER_TEMP/coverage_value.txt")
-          read PASSED FAILED < "$RUNNER_TEMP/test_counts.txt"
+          read -r PASSED FAILED < "$RUNNER_TEMP/test_counts.txt"
           python scripts/week_11_phase_3/quality_gate.py --root . --coverage "$COV" --tests-passed "$PASSED" --tests-failed "$FAILED" --output "$RUNNER_TEMP/quality_report.json"
 
       - name: Monitoring Validation
