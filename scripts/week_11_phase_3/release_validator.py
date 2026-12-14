@@ -147,8 +147,9 @@ class ReleaseValidator:
 
     def check_documentation(self, context: ReleaseContext) -> CheckResult:
         docs = os.path.join(self.root, "docs")
-        files = ([f for f in os.listdir(docs) if f.endswith(".md")]
-                 if os.path.isdir(docs) else [])
+        files = [os.path.join(directory, name)
+                 for directory, _, names in os.walk(docs)
+                 for name in names if name.endswith(".md")]
         if not bool(self.validation_policy.get("require_documentation", True)):
             return CheckResult("documentation", Status.PASS, 1.0, "documentation not required")
         status = Status.PASS if files else Status.FAIL

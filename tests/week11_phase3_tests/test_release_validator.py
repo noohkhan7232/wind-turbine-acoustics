@@ -399,3 +399,12 @@ def test_tests_not_required_pass():
         policy = load_release_policy(None)
         policy["validation_policy"]["require_tests_pass"] = False
         assert ReleaseValidator(d, policy=policy).check_tests(ready_context(tests_failed=5)).status is Status.PASS
+
+@pytest.mark.parametrize("filename,expected", [
+    ("guide.md", Status.PASS),
+    ("guide.txt", Status.FAIL),
+])
+def test_documentation_searches_nested_directories(tmp_path, filename, expected):
+    write(tmp_path / "docs" / "guides" / filename, "Documentation fixture")
+    validator = ReleaseValidator(str(tmp_path))
+    assert validator.check_documentation(ready_context()).status is expected
