@@ -1,29 +1,31 @@
 # syntax=docker/dockerfile:1.7
-# ----------------------------------------------------------------------------
-# Development image: single stage, includes test/dev tooling, runs as non-root.
-# Source is bind-mounted at runtime (see docker-compose.yml) for fast iteration.
-# ----------------------------------------------------------------------------
+# Development API and full test environment (Python 3.12, NumPy < 2.4).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/src:/app/scripts \
+    PYTHONPATH=/app:/app/src:/app/scripts \
     APP_ENV=development \
     APP_PORT=8080
 
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y build-essential curl \
+    && apt-get install --no-install-recommends -y build-essential libsndfile1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir "numpy>=2.0,<3.0" "PyYAML>=6.0,<7.0" pytest pytest-cov
+# CPU wheels avoid downloading GPU libraries for the development test suite.
+RUN pip install --no-cache-dir torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+COPY requirements.txt requirements-api.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
 
 RUN groupadd --gid 10001 app \
     && useradd --uid 10001 --gid app --create-home --shell /bin/bash app
+COPY --chown=app:app . /app/
+COPY deployment/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod +x /usr/local/bin/entrypoint.sh
 USER app:app
 
 EXPOSE 8080
-
-ENTRYPOINT ["/bin/bash", "-lc"]
-CMD ["python -m pytest -q || true; sleep infinity"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["serve", "--reload", "--reload-dir", "/app/src", "--reload-dir", "/app/scripts"]

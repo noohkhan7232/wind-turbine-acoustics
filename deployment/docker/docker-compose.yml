@@ -10,16 +10,18 @@ services:
     environment:
       APP_ENV: development
       APP_PORT: "8080"
-      PYTHONPATH: /app/src:/app/scripts
+      PYTHONPATH: /app:/app/src:/app/scripts
       HEALTH_ENDPOINT: http://127.0.0.1:8080/health
     ports:
       - "8080:8080"
     volumes:
-      # Live source mount for fast iteration; caches kept out of the container.
-      - ../../src:/app/src
-      - ../../scripts:/app/scripts
-      - ../../configs:/app/configs
-      - ../../tests:/app/tests
-      - ../../deployment:/app/deployment
+      - ../..:/app
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     restart: unless-stopped
     stop_grace_period: 30s
