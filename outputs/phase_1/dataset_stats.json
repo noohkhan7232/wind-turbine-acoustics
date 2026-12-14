@@ -1,0 +1,144 @@
+{
+  "cwru_hard": {
+    "normalization": {
+      "fit_split": "train",
+      "mean": 0.006484107985076004,
+      "samples": 1764000,
+      "scale": 0.33553870128133617
+    },
+    "seed": 42,
+    "splits": {
+      "test": {
+        "files_by_class": {
+          "ball": 1,
+          "inner_race": 1,
+          "normal": 1,
+          "outer_race": 1
+        },
+        "native_rates_by_file": {
+          "12000": 3,
+          "48000": 1
+        },
+        "raw_duration_seconds": 40.7045625,
+        "windowed_duration_seconds": 40.0,
+        "windows_by_class": {
+          "ball": 10,
+          "inner_race": 10,
+          "normal": 10,
+          "outer_race": 10
+        }
+      },
+      "train": {
+        "files_by_class": {
+          "ball": 2,
+          "inner_race": 2,
+          "normal": 2,
+          "outer_race": 2
+        },
+        "native_rates_by_file": {
+          "12000": 6,
+          "48000": 2
+        },
+        "raw_duration_seconds": 81.073375,
+        "windowed_duration_seconds": 80.0,
+        "windows_by_class": {
+          "ball": 20,
+          "inner_race": 20,
+          "normal": 20,
+          "outer_race": 20
+        }
+      },
+      "validation": {
+        "files_by_class": {
+          "ball": 1,
+          "inner_race": 1,
+          "normal": 1,
+          "outer_race": 1
+        },
+        "native_rates_by_file": {
+          "12000": 3,
+          "48000": 1
+        },
+        "raw_duration_seconds": 35.567625,
+        "windowed_duration_seconds": 35.0,
+        "windows_by_class": {
+          "ball": 10,
+          "inner_race": 10,
+          "normal": 5,
+          "outer_race": 10
+        }
+      }
+    }
+  },
+  "cwru_standard": {
+    "normalization": {
+      "fit_split": "train",
+      "mean": 0.006484107985076004,
+      "samples": 1764000,
+      "scale": 0.33553870128133617
+    },
+    "seed": 42,
+    "splits": {
+      "test": {
+        "files_by_class": {
+          "ball": 1,
+          "inner_race": 1,
+          "normal": 1,
+          "outer_race": 1
+        },
+        "native_rates_by_file": {
+          "12000": 3,
+          "48000": 1
+        },
+        "raw_duration_seconds": 35.567625,
+        "windowed_duration_seconds": 35.0,
+        "windows_by_class": {
+          "ball": 10,
+          "inner_race": 10,
+          "normal": 5,
+          "outer_race": 10
+        }
+      },
+      "train": {
+        "files_by_class": {
+          "ball": 2,
+          "inner_race": 2,
+          "normal": 2,
+          "outer_race": 2
+        },
+        "native_rates_by_file": {
+          "12000": 6,
+          "48000": 2
+        },
+        "raw_duration_seconds": 81.073375,
+        "windowed_duration_seconds": 80.0,
+        "windows_by_class": {
+          "ball": 20,
+          "inner_race": 20,
+          "normal": 20,
+          "outer_race": 20
+        }
+      },
+      "validation": {
+        "files_by_class": {
+          "ball": 1,
+          "inner_race": 1,
+          "normal": 1,
+          "outer_race": 1
+        },
+        "native_rates_by_file": {
+          "12000": 3,
+          "48000": 1
+        },
+        "raw_duration_seconds": 40.7045625,
+        "windowed_duration_seconds": 40.0,
+        "windows_by_class": {
+          "ball": 10,
+          "inner_race": 10,
+          "normal": 10,
+          "outer_race": 10
+        }
+      }
+    }
+  }
+}

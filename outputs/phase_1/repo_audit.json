@@ -1,0 +1,105 @@
+{
+  "baseline_commit": "a8bb3ff",
+  "production_python_files": 101,
+  "production_physical_loc": 65863,
+  "test_files": 68,
+  "test_physical_loc": 51594,
+  "baseline_collected": 8400,
+  "baseline_pytest": {
+    "passed": 8382,
+    "failed": 0,
+    "skipped": 18
+  },
+  "missing_inline_relative_targets": [
+    {
+      "file": "README.md",
+      "line": 237,
+      "target": "docs/figures/architecture_overview.png"
+    },
+    {
+      "file": "README.md",
+      "line": 285,
+      "target": "docs/figures/mlops_lineage.png"
+    },
+    {
+      "file": "README.md",
+      "line": 312,
+      "target": "docs/figures/deployment_topology.png"
+    },
+    {
+      "file": "README.md",
+      "line": 326,
+      "target": "docs/figures/observability_slo.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 30,
+      "target": "../figures/recommended_model_dashboard.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 156,
+      "target": "../figures/model_f1_comparison.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 161,
+      "target": "../figures/model_accuracy_comparison.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 176,
+      "target": "../figures/model_latency_comparison.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 183,
+      "target": "../figures/model_parameter_comparison.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 190,
+      "target": "../figures/model_memory_comparison.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 200,
+      "target": "../figures/model_radar_chart.png"
+    },
+    {
+      "file": "docs/Week 4/Week4_Reports/week4_research_report.md",
+      "line": 210,
+      "target": "../figures/model_ranking_summary.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/architecture_overview.md",
+      "line": 19,
+      "target": "figures/architecture_overview.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/architecture_overview.md",
+      "line": 116,
+      "target": "figures/deployment_topology.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/github_readme.md",
+      "line": 64,
+      "target": "docs/figures/architecture_overview.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/github_readme.md",
+      "line": 176,
+      "target": "docs/figures/operations_dashboard.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/github_readme.md",
+      "line": 179,
+      "target": "docs/figures/readiness_report.png"
+    },
+    {
+      "file": "docs/week 12/week12_phase2/project_showcase.md",
+      "line": 43,
+      "target": "docs/figures/architecture_overview.png"
+    }
+  ]
+}
