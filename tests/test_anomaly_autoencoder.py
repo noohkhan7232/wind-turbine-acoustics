@@ -801,3 +801,26 @@ class TestConstantsAndTorchAbsent:
     def test_factory_raises_without_torch(self) -> None:
         with pytest.raises(RuntimeError, match="PyTorch"):
             build_anomaly_autoencoder()
+
+@torch_only
+@pytest.mark.parametrize("mode", ["ae", "vae"])
+def test_export_preserves_dynamic_reconstruction(tmp_path, mode):
+    import onnxruntime as ort
+
+    model = build_anomaly_autoencoder(mode=mode, input_shape=(40, 97))
+    model.eval()
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    session = ort.InferenceSession(
+        str(model.export_onnx(tmp_path / "reconstruction.onnx")), options,
+        providers=["CPUExecutionProvider"],
+    )
+    for batch in (1, 4):
+        for height, width in ((40, 97), (48, 113)):
+            x = torch.randn(batch, 1, height, width)
+            with torch.no_grad():
+                expected = model.reconstruct(x).numpy()
+            np.testing.assert_allclose(
+                session.run(None, {"input": x.numpy()})[0], expected,
+                rtol=1e-4, atol=1e-5,
+            )

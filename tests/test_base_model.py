@@ -710,3 +710,50 @@ class TestConstants:
     def test_default_class_names_content(self) -> None:
         assert "normal" in DEFAULT_CLASS_NAMES
         assert "bearing_fault" in DEFAULT_CLASS_NAMES
+
+@torch_only
+@pytest.mark.parametrize("shape,output_size", [
+    ((2, 3, 7, 11), (4, 4)),
+    ((4, 2, 5, 9), (4, None)),
+    ((1, 1, 2, 3), (4, 4)),
+])
+def test_export_pooling_preserves_adaptive_bins(monkeypatch, shape, output_size):
+    from src.models.base_model import adaptive_avg_pool2d_for_export
+
+    x = torch.randn(*shape)
+    expected = torch.nn.functional.adaptive_avg_pool2d(x, output_size)
+    monkeypatch.setattr(torch.onnx, "is_in_onnx_export", lambda: True)
+    torch.testing.assert_close(
+        adaptive_avg_pool2d_for_export(x, output_size), expected,
+        rtol=1e-5, atol=1e-6,
+    )
+
+
+@torch_only
+@pytest.mark.parametrize("module,builder,kwargs", [
+    ("cnn_classifier", "build_acoustic_cnn", {}),
+    ("resnet_acoustic", "build_resnet_acoustic", {"depth": "resnet10"}),
+    ("cnn_bilstm", "build_cnn_bilstm", {}),
+    ("cnn_bilstm_attention", "build_cnn_bilstm_attention", {}),
+    ("acoustic_transformer", "build_acoustic_transformer", {}),
+    ("anomaly_autoencoder", "build_anomaly_autoencoder", {"mode": "ae"}),
+    ("anomaly_autoencoder", "build_anomaly_autoencoder", {"mode": "vae"}),
+])
+def test_onnx_matches_pytorch_for_dynamic_batches(tmp_path, module, builder, kwargs):
+    import importlib
+    import onnxruntime as ort
+
+    model = getattr(importlib.import_module("src.models." + module), builder)(**kwargs)
+    model.eval()
+    path = model.export_onnx(tmp_path / "model.onnx")
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    for batch in (1, 4):
+        x = torch.randn(batch, *model.config.batched_input_shape)
+        with torch.no_grad():
+            expected = model(x)
+            if isinstance(expected, tuple):
+                expected = expected[0]
+        actual = session.run(None, {session.get_inputs()[0].name: x.numpy()})[0]
+        np.testing.assert_allclose(actual, expected.numpy(), rtol=1e-4, atol=1e-5)

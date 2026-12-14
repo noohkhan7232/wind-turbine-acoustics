@@ -136,6 +136,29 @@ DEFAULT_ONNX_OPSET: Final[int] = 17
 MODEL_REGISTRY: dict[str, Type["BaseModel"]] = {}
 
 
+def adaptive_avg_pool2d_for_export(
+    x: "torch.Tensor", output_size: tuple[int | None, int | None]
+) -> "torch.Tensor":
+    """Use exact adaptive bins with ONNX Slice and ReduceMean during export.
+
+    The native kernel remains in use outside export. Dynamic boundaries retain
+    non-divisible spatial sizes and symbolic batch and time dimensions.
+    """
+    if not torch.onnx.is_in_onnx_export():
+        return torch.nn.functional.adaptive_avg_pool2d(x, output_size)
+    for axis, bins in zip((-2, -1), output_size):
+        if bins is None:
+            continue
+        size = x.shape[axis]
+        parts = []
+        for index in range(bins):
+            start = (index * size) // bins
+            end = ((index + 1) * size + bins - 1) // bins
+            parts.append(x.narrow(axis, start, end - start).mean(axis, keepdim=True))
+        x = torch.cat(parts, dim=axis)
+    return x
+
+
 # ---------------------------------------------------------------------------
 # Result containers
 # ---------------------------------------------------------------------------
@@ -838,6 +861,7 @@ class BaseModel(_ModuleBase, metaclass=ABCMeta):  # type: ignore[misc,valid-type
                 input_names=in_names,
                 output_names=out_names,
                 dynamic_axes=dynamic_axes,
+                dynamo=False,
             )
         finally:
             if was_training:

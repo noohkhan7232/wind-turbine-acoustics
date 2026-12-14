@@ -128,7 +128,9 @@ _PROJECT_ROOT: Final[Path] = _MODULE_DIR.parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.models.base_model import BaseModel, ModelConfig, register_model
+from src.models.base_model import (
+    BaseModel, ModelConfig, register_model, adaptive_avg_pool2d_for_export,
+)
 
 logger = logging.getLogger("anomaly_autoencoder")
 
@@ -421,7 +423,8 @@ class AnomalyAutoencoder(BaseModel):
         """
         x = self._ensure_channel_dim(x)
         h = self.encoder(x)
-        h = self.enc_pool(h)
+        h = (adaptive_avg_pool2d_for_export(h, self.enc_pool.output_size)
+             if torch.onnx.is_in_onnx_export() else self.enc_pool(h))
         h = torch.flatten(h, 1)
         if self._mode == "vae":
             return self.fc_mu(h), self.fc_logvar(h)
@@ -786,6 +789,7 @@ class AnomalyAutoencoder(BaseModel):
                 do_constant_folding=True,
                 input_names=in_names, output_names=out_names,
                 dynamic_axes=dynamic_axes,
+                dynamo=False,
             )
         finally:
             if was_training:

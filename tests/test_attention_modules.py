@@ -558,3 +558,31 @@ class TestTorchAbsent:
     def test_build_raises_without_torch(self) -> None:
         with pytest.raises(RuntimeError, match="PyTorch"):
             build_attention("temporal", input_dim=64)
+
+@torch_only
+@pytest.mark.parametrize("kind", ["self", "temporal"])
+def test_exported_attention_matches_dynamic_inputs(tmp_path, kind):
+    import onnxruntime as ort
+
+    module = (SelfAttentionBlock(embed_dim=D, num_heads=8) if kind == "self"
+              else TemporalAttention(input_dim=D))
+    module.eval()
+    path = tmp_path / "attention.onnx"
+    torch.onnx.export(
+        module, torch.randn(1, T, D), str(path),
+        input_names=["input"], output_names=["output"],
+        dynamic_axes={"input": {0: "batch", 1: "sequence"}, "output": {0: "batch"}},
+        opset_version=17, dynamo=False,
+    )
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    for batch in (1, 4):
+        for length in (T, T + 3):
+            x = torch.randn(batch, length, D)
+            with torch.no_grad():
+                expected = module(x).numpy()
+            np.testing.assert_allclose(
+                session.run(None, {"input": x.numpy()})[0], expected,
+                rtol=1e-4, atol=1e-5,
+            )

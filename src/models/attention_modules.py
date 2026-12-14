@@ -286,7 +286,6 @@ if _TORCH_AVAILABLE:
         def forward(
             self,
             x: "torch.Tensor",
-            *,
             mask: "torch.Tensor | None" = None,
             return_weights: bool = False,
         ) -> "torch.Tensor | tuple[torch.Tensor, torch.Tensor]":
@@ -545,7 +544,6 @@ if _TORCH_AVAILABLE:
         def forward(
             self,
             x: "torch.Tensor",
-            *,
             mask: "torch.Tensor | None" = None,
             return_weights: bool = False,
         ) -> "torch.Tensor | tuple[torch.Tensor, torch.Tensor]":

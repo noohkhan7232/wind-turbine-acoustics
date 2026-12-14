@@ -121,7 +121,9 @@ _PROJECT_ROOT: Final[Path] = _MODULE_DIR.parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from src.models.base_model import BaseModel, ModelConfig, register_model
+from src.models.base_model import (
+    BaseModel, ModelConfig, register_model, adaptive_avg_pool2d_for_export,
+)
 
 logger = logging.getLogger("cnn_bilstm")
 
@@ -363,7 +365,8 @@ class CNNBiLSTM(BaseModel):
         """
         x = self._ensure_channel_dim(x)
         x = self.cnn(x)                       # (B, C, F', T')
-        x = self.freq_pool(x)                 # (B, C, freq_pool, T')
+        x = (adaptive_avg_pool2d_for_export(x, self.freq_pool.output_size)
+             if torch.onnx.is_in_onnx_export() else self.freq_pool(x))
         b, c, f, t = x.shape
         # (B, C, F, T) -> (B, T, C, F) -> (B, T, C*F); preserves time order
         x = x.permute(0, 3, 1, 2).reshape(b, t, c * f)
