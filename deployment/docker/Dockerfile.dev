@@ -23,6 +23,9 @@ COPY --chown=app:app . /app/
 COPY deployment/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 USER app:app
+ENV TMPDIR=/home/app \
+    PYTEST_ADDOPTS="-o cache_dir=/home/app/.pytest_cache"
+VOLUME ["/home/app"]
 
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
