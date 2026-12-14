@@ -2,7 +2,7 @@
 # ----------------------------------------------------------------------------
 # Kubernetes deployment: apply namespace, config, secrets and workloads in a
 # safe order, wait for rollout, then verify health. Apply order matters:
-# namespace -> config/secret -> storage -> workload -> networking -> policies.
+# namespace -> config/secret -> workload -> networking -> policies.
 # ----------------------------------------------------------------------------
 set -euo pipefail
 
@@ -30,26 +30,23 @@ else
   apply secret.example.yaml
 fi
 
-# 3. Storage.
-apply persistentvolumeclaim.yaml
-
-# 4. Workload.
+# 3. Workload.
 apply deployment.yaml
 
-# 5. Networking.
+# 4. Networking.
 apply service.yaml
 apply ingress.yaml
 
-# 6. Resilience policies.
+# 5. Resilience policies.
 apply hpa.yaml
 apply poddisruptionbudget.yaml
 apply networkpolicy.yaml
 
-# 7. Wait for the rollout to complete.
+# 6. Wait for the rollout to complete.
 log "waiting for rollout of ${DEPLOYMENT}"
 ${KUBECTL} -n "${NAMESPACE}" rollout status "deployment/${DEPLOYMENT}" --timeout=180s
 
-# 8. Health verification from inside a running pod.
+# 7. Health verification from inside a running pod.
 pod="$(${KUBECTL} -n "${NAMESPACE}" get pods -l app.kubernetes.io/component=api -o jsonpath='{.items[0].metadata.name}')"
 log "running health verification in pod ${pod}"
 ${KUBECTL} -n "${NAMESPACE}" exec "${pod}" -- python /app/deployment/scripts/health_check.py --root /app

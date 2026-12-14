@@ -8,6 +8,6 @@ metadata:
 data:
   APP_ENV: "production"
   APP_PORT: "8080"
-  PYTHONPATH: "/app/src:/app/scripts"
+  PYTHONPATH: "/app:/app/src:/app/scripts"
   HEALTH_ENDPOINT: "http://127.0.0.1:8080/health"
   LOG_LEVEL: "INFO"

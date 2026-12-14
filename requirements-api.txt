@@ -1,0 +1,17 @@
+# Python 3.12 API runtime, including pinned transitive dependencies.
+# Scientific engines used by platform_api need NumPy only.
+numpy==2.1.3
+fastapi==0.123.0
+uvicorn==0.38.0
+annotated-doc==0.0.4
+annotated-types==0.7.0
+anyio==4.12.0
+click==8.1.7
+h11==0.16.0
+idna==3.11
+pydantic==2.12.4
+pydantic-core==2.41.5
+starlette==0.50.0
+typing-extensions==4.15.0
+typing-inspection==0.4.2
+colorama==0.4.6; platform_system == "Windows"

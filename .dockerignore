@@ -4,8 +4,8 @@
 .gitignore
 
 # Python caches & artefacts
-__pycache__/
-*.py[cod]
+**/__pycache__/
+**/*.py[cod]
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
@@ -33,6 +33,12 @@ _validation/
 *.swp
 .DS_Store
 
-# Documentation & tests are not required in the production runtime image
+# Production uses explicit COPY directives; development includes tests.
 docs/
-tests/
+# Deployment secrets and local credentials
+**/secret.yaml
+**/*.pem
+**/*.key
+.aws/
+.codex/
+.agents/

@@ -1,27 +1,11 @@
 #!/usr/bin/env bash
-# ----------------------------------------------------------------------------
-# Production entrypoint: deterministic startup, signal forwarding, graceful
-# shutdown. Forwards SIGTERM/SIGINT to the child so Kubernetes and Compose can
-# stop the container cleanly within the termination grace period.
-# ----------------------------------------------------------------------------
+# Run the ASGI server as PID 1 so it receives shutdown signals directly.
 set -euo pipefail
 
 APP_ROOT="${APP_ROOT:-/app}"
 APP_PORT="${APP_PORT:-8080}"
 
 log() { printf '%s [entrypoint] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
-
-child_pid=0
-shutdown() {
-  log "received shutdown signal, forwarding to child pid ${child_pid}"
-  if [ "${child_pid}" -ne 0 ]; then
-    kill -TERM "${child_pid}" 2>/dev/null || true
-    wait "${child_pid}" 2>/dev/null || true
-  fi
-  log "shutdown complete"
-  exit 0
-}
-trap shutdown SIGTERM SIGINT
 
 run_health() {
   python "${APP_ROOT}/deployment/scripts/health_check.py" --root "${APP_ROOT}" "$@"
@@ -30,18 +14,15 @@ run_health() {
 cmd="${1:-serve}"
 case "${cmd}" in
   serve)
+    if [ "$#" -gt 0 ]; then shift; fi
     log "starting application (env=${APP_ENV:-production}, port=${APP_PORT})"
-    # Run a deterministic readiness self-check before serving.
-    run_health --quiet || log "warning: startup health check reported degraded/unhealthy state"
-    # The platform exposes its subsystems as importable packages; the long-running
-    # process below keeps the container alive and responsive to signals. Replace
-    # the module path here with the service runner for your environment.
-    python -m http.server "${APP_PORT}" --directory "${APP_ROOT}" &
-    child_pid=$!
-    wait "${child_pid}"
+    # Check local files and ASGI imports without probing a server not yet started.
+    run_health --endpoint "" --quiet
+    python -c 'from src.api.platform_api import app; assert app is not None, "FastAPI app unavailable"'
+    exec python -m uvicorn src.api.platform_api:app --host 0.0.0.0 --port "${APP_PORT}" "$@"
     ;;
   health)
-    run_health
+    run_health --endpoint "${HEALTH_ENDPOINT:-http://127.0.0.1:${APP_PORT}/health}"
     ;;
   shell)
     exec /bin/bash
