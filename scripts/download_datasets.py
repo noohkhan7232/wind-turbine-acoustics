@@ -153,7 +153,7 @@ DATASETS: Final[dict[str, DatasetConfig]] = {
 # Publisher metadata: https://zenodo.org/api/records/7457149 and /3384388.
 BENCHMARK_ARCHIVES = {
     "cwru": (7457149, "cwru.zip", "0ede37c95e173603f98e8416e038b6eb"),
-    "mimii": (3384388, "6_dB_valve.zip", "178478eb0d11c79080a35562bfdeee71"),
+    "mimii": (3384388, "6_dB_valve.zip", "fe5fb7c337cd701b1d31dc641e621892"),
 }
 
 

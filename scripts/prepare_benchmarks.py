@@ -14,6 +14,7 @@ import sys
 
 import numpy as np
 from scipy.io import loadmat
+from scipy.signal import resample_poly
 import soundfile as sf
 import yaml
 
@@ -22,7 +23,15 @@ from src.preprocessing.audio_loader import AudioClip, AudioConfig, AudioLoader, 
 
 CWRU_LABELS = ("normal", "inner_race", "ball", "outer_race")
 MIMII_LABELS = ("normal", "abnormal")
-CWRU_START_IDS = (97, 105, 118, 130)
+# Official centered drive-end catalog. Each row lists the IDs in load order.
+CWRU_FAULT_IDS = {
+    "0.007": ((105, 106, 107, 108), (118, 119, 120, 121), (130, 131, 132, 133)),
+    "0.014": ((169, 170, 171, 172), (185, 186, 187, 188), (197, 198, 199, 200)),
+    "0.021": ((209, 210, 211, 212), (222, 223, 224, 225), (234, 235, 236, 237)),
+}
+CWRU_COMMON_RATE = 12000
+CWRU_CUTOFF_HZ = 5500
+HELD_SEVERITY = "0.021"
 SPLITS = ("train", "validation", "test")
 
 
@@ -33,15 +42,18 @@ class Recording:
     label: str
     sha256: str
     native_rate: int
+    severity_inches: str | None = None
 
 
-def cwru_catalog() -> dict[str, tuple[str, str, int]]:
-    """Map the official four-load baseline and centered 007 drive-end subset."""
-    return {
-        f"{first_id + load}.mat": (label, str(load), 48000 if label == "normal" else 12000)
-        for label, first_id in zip(CWRU_LABELS, CWRU_START_IDS)
-        for load in range(4)
-    }
+def cwru_catalog() -> dict[str, tuple[str, str, int, str | None]]:
+    """Map official recording IDs to label, load, native rate and fault diameter."""
+    catalog = {f"{file_id}.mat": ("normal", str(load), 48000, None)
+               for load, file_id in enumerate((97, 98, 99, 100))}
+    for severity, classes in CWRU_FAULT_IDS.items():
+        for label, file_ids in zip(CWRU_LABELS[1:], classes, strict=True):
+            for load, file_id in enumerate(file_ids):
+                catalog[f"{file_id}.mat"] = (label, str(load), 12000, severity)
+    return catalog
 
 
 def digest(path: Path) -> str:
@@ -55,8 +67,8 @@ def discover(root: Path, dataset: str, *, machine: str | None = None) -> list[Re
         missing = [name for name in catalog if not (root / name).is_file()]
         if missing:
             raise ValueError(f"Missing official CWRU files in {root}: {', '.join(missing)}")
-        return [Recording(name, load, label, digest(root / name), rate)
-                for name, (label, load, rate) in sorted(catalog.items())]
+        return [Recording(name, load, label, digest(root / name), rate, severity)
+                for name, (label, load, rate, severity) in sorted(catalog.items())]
     if machine is None or not re.fullmatch(r"[a-z]+", machine):
         raise ValueError("Select one MIMII machine type")
     records = []
@@ -71,19 +83,20 @@ def discover(root: Path, dataset: str, *, machine: str | None = None) -> list[Re
     return records
 
 
-def validate_splits(splits: dict[str, list[Recording]], labels: tuple[str, ...]) -> None:
+def validate_splits(splits: dict[str, list[Recording]], labels: tuple[str, ...],
+                    *, within_id: bool = False) -> None:
     """Reject incomplete class coverage and repeated groups or recordings across splits."""
     seen_groups: set[str] = set()
     seen_hashes: set[str] = set()
     seen_paths: set[str] = set()
-    for name in SPLITS:
-        records = splits[name]
-        if {record.label for record in records} != set(labels):
+    for name, records in splits.items():
+        expected = {"normal"} if within_id and name == "train" else set(labels)
+        if {record.label for record in records} != expected:
             raise ValueError(f"{name} does not contain exactly the required classes: {labels}")
         groups = {record.group for record in records}
         hashes = {record.sha256 for record in records}
         paths = {record.path for record in records}
-        if groups & seen_groups or hashes & seen_hashes or paths & seen_paths:
+        if (not within_id and groups & seen_groups) or hashes & seen_hashes or paths & seen_paths:
             raise ValueError(f"Group or recording overlap in {name}")
         if len(paths) != len(records) or len(hashes) != len(records):
             raise ValueError(f"Duplicate recording in {name}")
@@ -92,26 +105,58 @@ def validate_splits(splits: dict[str, list[Recording]], labels: tuple[str, ...])
         seen_paths.update(paths)
 
 
-def split_recordings(records: list[Recording], protocol: str, seed: int
-                     ) -> dict[str, list[Recording]]:
-    labels = MIMII_LABELS if protocol == "mimii_machine" else CWRU_LABELS
+def split_recordings(records: list[Recording], protocol: str, seed: int,
+                     *, test_load: str | None = None) -> dict[str, list[Recording]]:
+    if protocol == "mimii_standard_per_id":
+        splits = {"train": [], "test": []}
+        rng = random.Random(seed)
+        for group in sorted({record.group for record in records}):
+            members = [r for r in records if r.group == group]
+            normal = sorted((r for r in members if r.label == "normal"), key=lambda r: r.path)
+            abnormal = sorted((r for r in members if r.label == "abnormal"), key=lambda r: r.path)
+            if len(normal) < 2 or not abnormal:
+                raise ValueError(f"{group} needs at least two normal and one abnormal recording")
+            rng.shuffle(normal)
+            cut = max(1, int(0.7 * len(normal)))
+            splits["train"].extend(normal[:cut])
+            splits["test"].extend(normal[cut:] + abnormal)
+        validate_splits(splits, MIMII_LABELS, within_id=True)
+        return splits
+
+    labels = MIMII_LABELS if protocol.startswith("mimii_") else CWRU_LABELS
     groups = sorted({record.group for record in records})
     if len(groups) < len(SPLITS):
         raise ValueError("Need at least three distinct groups for train, validation and test")
     random.Random(seed).shuffle(groups)
-    if protocol == "cwru_hard":
-        groups.remove("3")
-        groups.append("3")
+    if protocol in {"cwru_hard", "cwru_hard_severity"}:
+        test_load = "3"
+    if test_load is not None:
+        groups.remove(test_load)
+        groups.append(test_load)
     elif protocol == "cwru_standard" and groups[-1] == "3":
         groups[0], groups[-1] = groups[-1], groups[0]
     assignments = dict(zip(SPLITS, (groups[:-2], groups[-2:-1], groups[-1:])))
     splits = {name: sorted((r for r in records if r.group in group), key=lambda r: r.path)
               for name, group in assignments.items()}
+    if protocol == "cwru_hard_severity":
+        splits = {name: [r for r in files if r.label == "normal"
+                         or (r.severity_inches == HELD_SEVERITY) == (name == "test")]
+                  for name, files in splits.items()}
+        if not any(r.severity_inches == HELD_SEVERITY for r in splits["test"]):
+            raise ValueError("The held-out fault severity is missing")
     validate_splits(splits, labels)
     return splits
 
 
-def load_windows(root: Path, record: Recording, dataset: str, config: AudioConfig):
+def common_band_window(samples: np.ndarray, sample_rate: int) -> np.ndarray:
+    """Remove residual stopband energy from a finite model-input window."""
+    spectrum = np.fft.rfft(samples)
+    spectrum[np.fft.rfftfreq(samples.size, d=1 / sample_rate) > CWRU_CUTOFF_HZ] = 0
+    return np.fft.irfft(spectrum, n=samples.size).astype(np.float32)
+
+
+def load_windows(root: Path, record: Recording, dataset: str, config: AudioConfig,
+                 *, match_bandwidth: bool = True):
     """Yield complete nonoverlapping pipeline clips, without per-file normalization."""
     path = root / record.path
     if dataset == "cwru":
@@ -130,44 +175,93 @@ def load_windows(root: Path, record: Recording, dataset: str, config: AudioConfi
         labels = MIMII_LABELS
     if not samples.size or not np.isfinite(samples).all():
         raise ValueError(f"Empty or nonfinite waveform in {path}")
-    waveform = AudioLoader(config).resample(samples, native_rate)
+    signal = samples
+    signal_rate = native_rate
+    if dataset == "cwru" and match_bandwidth:
+        signal = resample_poly(signal, 1, native_rate // CWRU_COMMON_RATE)
+        signal_rate = CWRU_COMMON_RATE
+    waveform = AudioLoader(config).resample(signal, signal_rate)
     size = config.num_samples
     if size < 1 or len(waveform) < size:
         raise ValueError(f"No complete window in {path} at {config.duration:g} seconds")
     for offset in range(0, len(waveform) - size + 1, size):
-        yield AudioClip(waveform[offset:offset + size], config.sample_rate, path,
+        window = waveform[offset:offset + size]
+        if dataset == "cwru" and match_bandwidth:
+            window = common_band_window(window, config.sample_rate)
+        yield AudioClip(window, config.sample_rate, path,
                         labels.index(record.label), record.label, dataset, offset // size,
                         metadata={"group": record.group, "native_rate": native_rate,
                                   "recording_duration_seconds": len(samples) / native_rate})
 
 
-def summarize(root: Path, splits: dict[str, list[Recording]], dataset: str, config: AudioConfig):
-    """Count model-input windows and fit population moments from training clips only."""
+@dataclass(frozen=True)
+class RecordingStats:
+    windows: int
+    duration: float
+    samples: int
+    total: float
+    squared: float
+
+
+def measure_recording(root: Path, record: Recording, dataset: str,
+                      config: AudioConfig) -> RecordingStats:
+    windows = samples = 0
+    duration = total = squared = 0.0
+    for clip in load_windows(root, record, dataset, config):
+        windows += 1
+        duration = clip.metadata["recording_duration_seconds"]
+        waveform = clip.waveform.astype(np.float64)
+        samples += waveform.size
+        total += float(waveform.sum())
+        squared += float(np.dot(waveform, waveform))
+    return RecordingStats(windows, duration, samples, total, squared)
+
+
+def summarize(root: Path, splits: dict[str, list[Recording]], dataset: str, config: AudioConfig,
+              *, measurements: dict[str, RecordingStats] | None = None):
+    """Pool recording moments only from the training membership of this split."""
+    if measurements is None:
+        measurements = {r.path: measure_recording(root, r, dataset, config)
+                        for files in splits.values() for r in files}
     stats = {}
-    total = squared = 0.0
-    samples = 0
-    for name in SPLITS:
+    for name, files in splits.items():
         windows: Counter[str] = Counter()
-        rates: Counter[int] = Counter()
-        raw_duration = 0.0
-        for record in splits[name]:
-            rates[record.native_rate] += 1
-            for clip in load_windows(root, record, dataset, config):
-                windows[record.label] += 1
-                if clip.clip_index == 0:
-                    raw_duration += clip.metadata["recording_duration_seconds"]
-                if name == "train":
-                    waveform = clip.waveform.astype(np.float64)
-                    total += float(waveform.sum())
-                    squared += float(np.dot(waveform, waveform))
-                    samples += waveform.size
-        stats[name] = {"files_by_class": dict(Counter(r.label for r in splits[name])),
-                       "native_rates_by_file": dict(rates), "windows_by_class": dict(windows),
-                       "raw_duration_seconds": raw_duration,
-                       "windowed_duration_seconds": sum(windows.values()) * config.num_samples / config.sample_rate}
-    mean = total / samples
-    scale = math.sqrt(max(0.0, squared / samples - mean ** 2)) or 1.0
+        for record in files:
+            windows[record.label] += measurements[record.path].windows
+        stats[name] = {
+            "independent_recordings": len(files),
+            "files_by_class": dict(Counter(r.label for r in files)),
+            "native_rates_by_file": dict(Counter(r.native_rate for r in files)),
+            "windows_by_class": dict(windows),
+            "raw_duration_seconds": math.fsum(measurements[r.path].duration for r in files),
+            "windowed_duration_seconds": sum(windows.values()) * config.num_samples / config.sample_rate,
+        }
+    train = [measurements[r.path] for r in splits["train"]]
+    samples = sum(item.samples for item in train)
+    if not samples:
+        raise ValueError("No training samples for normalization")
+    mean = math.fsum(item.total for item in train) / samples
+    scale = math.sqrt(max(0.0, math.fsum(item.squared for item in train) / samples - mean ** 2)) or 1.0
     return stats, {"fit_split": "train", "samples": samples, "mean": mean, "scale": scale}
+
+
+def protocol_manifest(root, records, splits, dataset, config, measurements, *, within_id=False):
+    stats, normalization = summarize(root, splits, dataset, config, measurements=measurements)
+    manifest = {
+        "statistics": stats, "normalization": normalization,
+        "splits": {name: [asdict(r) | {"windows": measurements[r.path].windows}
+                          for r in files] for name, files in splits.items()},
+    }
+    excluded = sorted({r.path for r in records} - {r.path for files in splits.values() for r in files})
+    if excluded:
+        manifest["excluded_recordings"] = excluded
+    if within_id:
+        manifest["by_machine_id"] = {}
+        for machine_id in sorted({r.group for r in records}):
+            local = {name: [r for r in files if r.group == machine_id] for name, files in splits.items()}
+            local_stats, local_fit = summarize(root, local, dataset, config, measurements=measurements)
+            manifest["by_machine_id"][machine_id] = {"statistics": local_stats, "normalization": local_fit}
+    return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -188,29 +282,49 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("Provide --snr-db matching the original MIMII archive")
         root = args.raw_root / args.dataset
         records = discover(root, args.dataset, machine=args.machine)
-        protocols = ("cwru_standard", "cwru_hard") if args.dataset == "cwru" else ("mimii_machine",)
+        measurements = {r.path: measure_recording(root, r, args.dataset, config) for r in records}
+        protocols = (("cwru_standard", "cwru_leave_one_load_out", "cwru_hard_severity")
+                     if args.dataset == "cwru" else ("mimii_standard_per_id", "mimii_hard_cross_id"))
+        descriptions = {
+            "cwru_standard": "Seeded load-disjoint train/validation/test; same assignment as the original standard split.",
+            "cwru_leave_one_load_out": "One test load per fold and a separate seeded validation load.",
+            "cwru_hard_severity": "Test uses only 0.021-inch faults and normal files at 3 HP. Exclude the crossed cells.",
+            "mimii_standard_per_id": "Seeded 70% of normal files per ID train; remaining normal plus all abnormal files test.",
+            "mimii_hard_cross_id": "Train, validation and test use disjoint machine IDs.",
+        }
         result = {}
         manifests = {}
         for protocol in protocols:
-            splits = split_recordings(records, protocol, args.seed)
-            stats, normalization = summarize(root, splits, args.dataset, config)
-            shared = {"rig": "CWRU test rig"} if args.dataset == "cwru" else {
-                "machine_type": args.machine, "snr_db": args.snr_db}
-            manifests[protocol] = {
+            within_id = protocol == "mimii_standard_per_id"
+            shared = ({"rig": "CWRU test rig", "channel": "drive-end"}
+                      if args.dataset == "cwru" else {"machine_type": args.machine, "snr_db": args.snr_db})
+            if within_id:
+                shared["machine_ids"] = sorted({r.group for r in records})
+            meta = {
                 "dataset": args.dataset, "protocol": protocol, "seed": args.seed,
-                "group_key": "motor_load_hp" if args.dataset == "cwru" else "machine_id",
+                "group_key": ("motor_load_hp" if args.dataset == "cwru"
+                              else "recording_within_machine_id" if within_id else "machine_id"),
                 "shared_factors": shared, "sample_rate": config.sample_rate,
-                "description": {
-                    "cwru_standard": "Seeded load holdout among 0–2 HP; two training loads and one validation load.",
-                    "cwru_hard": "Hold out the complete 3 HP load; seed chooses the validation load.",
-                    "mimii_machine": "Hold out entire machine IDs within a single machine type and SNR.",
-                }[protocol],
-                "window_seconds": config.duration,
+                "window_seconds": config.duration, "description": descriptions[protocol],
                 "labels": list(CWRU_LABELS if args.dataset == "cwru" else MIMII_LABELS),
-                "normalization": normalization, "statistics": stats,
-                "splits": {name: [asdict(record) for record in files] for name, files in splits.items()},
             }
-            result[protocol] = {"seed": args.seed, "normalization": normalization, "splits": stats}
+            if args.dataset == "cwru":
+                meta["bandwidth"] = {"common_rate_hz": CWRU_COMMON_RATE, "cutoff_hz": CWRU_CUTOFF_HZ}
+            if protocol == "cwru_leave_one_load_out":
+                folds = []
+                for load in sorted({r.group for r in records}):
+                    splits = split_recordings(records, protocol, args.seed, test_load=load)
+                    folds.append({"test_load_hp": int(load)} | protocol_manifest(
+                        root, records, splits, args.dataset, config, measurements))
+                manifests[protocol] = meta | {"folds": folds}
+                result[protocol] = meta | {"folds": [
+                    {k: v for k, v in fold.items() if k != "splits"} for fold in folds]}
+                continue
+            splits = split_recordings(records, protocol, args.seed)
+            manifest = meta | protocol_manifest(
+                root, records, splits, args.dataset, config, measurements, within_id=within_id)
+            manifests[protocol] = manifest
+            result[protocol] = {k: v for k, v in manifest.items() if k != "splits"}
         args.splits_dir.mkdir(parents=True, exist_ok=True)
         for protocol, manifest in manifests.items():
             path = args.splits_dir / f"{protocol}.json"
