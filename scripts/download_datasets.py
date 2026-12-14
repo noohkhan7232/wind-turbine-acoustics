@@ -9,7 +9,7 @@ project. It supports:
 * **ToyADMOS Dataset** -- guided manual download (Zenodo).
 * **WindTurbineSound Dataset** -- guided manual download.
 * **Synthetic data generation** -- physically-motivated synthetic turbine
-  audio for pipeline smoke tests and controlled experiments.
+  audio for synthetic test fixtures.
 
 Usage::
 
@@ -22,6 +22,10 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
+import re
+import shutil
+import zipfile
 import logging
 import sys
 import urllib.error
@@ -146,14 +150,61 @@ DATASETS: Final[dict[str, DatasetConfig]] = {
     ),
 }
 
-#: Small, representative CWRU files (normal baseline + fault conditions).
-#: File IDs follow the official CWRU Bearing Data Center numbering scheme.
-CWRU_SAMPLE_FILES: Final[dict[str, str]] = {
-    "normal_0hp_97.mat": "https://engineering.case.edu/sites/default/files/97.mat",
-    "inner_race_007_105.mat": "https://engineering.case.edu/sites/default/files/105.mat",
-    "ball_007_118.mat": "https://engineering.case.edu/sites/default/files/118.mat",
-    "outer_race_007_130.mat": "https://engineering.case.edu/sites/default/files/130.mat",
+# Publisher metadata: https://zenodo.org/api/records/7457149 and /3384388.
+BENCHMARK_ARCHIVES = {
+    "cwru": (7457149, "cwru.zip", "0ede37c95e173603f98e8416e038b6eb"),
+    "mimii": (3384388, "6_dB_valve.zip", "178478eb0d11c79080a35562bfdeee71"),
 }
+
+
+def verify_archive(path: Path, expected_md5: str) -> None:
+    """Verify against the publisher digest, including before using cached archives."""
+    with path.open("rb") as source:
+        actual = hashlib.file_digest(source, "md5").hexdigest()
+    if actual != expected_md5:
+        raise ValueError(f"Publisher checksum mismatch for {path.name}: {actual}")
+
+
+def extract_benchmark(archive: Path, raw_root: Path, dataset: str) -> list[Path]:
+    """Extract only expected data members, never an arbitrary ZIP path."""
+    from prepare_benchmarks import cwru_catalog
+
+    verify_archive(archive, BENCHMARK_ARCHIVES[dataset][2])
+    target = raw_root / dataset
+    paths = []
+    with zipfile.ZipFile(archive) as source:
+        members = {}
+        for entry in source.infolist():
+            parts = entry.filename.split("/")
+            if entry.is_dir():
+                continue
+            if dataset == "cwru" and parts[-1] in cwru_catalog():
+                relative = Path(parts[-1])
+            elif dataset == "mimii" and len(parts) >= 4 and re.fullmatch(
+                r"valve/id_\d+/(normal|abnormal)/[A-Za-z0-9_.-]+\.wav", "/".join(parts[-4:])
+            ):
+                relative = Path(*parts[-4:])
+            else:
+                continue
+            if relative in members:
+                raise ValueError(f"Duplicate archive member for {relative}")
+            members[relative] = entry
+        if not members or (dataset == "cwru" and len(members) != len(cwru_catalog())):
+            raise ValueError(f"Expected benchmark recordings missing in {archive.name}")
+        for relative, entry in sorted(members.items()):
+            path = target / relative
+            if not path.resolve().is_relative_to(target.resolve()):
+                raise ValueError(f"Recording path escapes its dataset directory: {relative}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(path.suffix + ".part")
+            try:
+                with source.open(entry) as incoming, temporary.open("wb") as outgoing:
+                    shutil.copyfileobj(incoming, outgoing)
+                temporary.replace(path)
+            finally:
+                temporary.unlink(missing_ok=True)
+            paths.append(path)
+    return paths
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +249,7 @@ class DatasetManager:
 
         status: dict[str, int] = {}
         for config in DATASETS.values():
-            file_count = self._count_data_files(config.target_dir)
+            file_count = self._count_data_files(self.raw_data_dir / config.name)
             status[config.name] = file_count
             state = f"{file_count} files" if file_count else "NOT DOWNLOADED"
             logger.info(
@@ -231,42 +282,22 @@ class DatasetManager:
     # -- CWRU ---------------------------------------------------------------
 
     def download_cwru(self) -> list[Path]:
-        """Download a representative subset of the CWRU Bearing Dataset.
+        """Download a publisher-verified archive and extract the CWRU subset."""
+        return self.acquire_benchmark("cwru")
 
-        Fetches one healthy baseline and three fault-condition ``.mat`` files
-        from the official CWRU Bearing Data Center. Existing files are skipped.
+    def acquire_benchmark(self, dataset: str, local_archive: Path | None = None) -> list[Path]:
+        record, filename, checksum = BENCHMARK_ARCHIVES[dataset]
+        directory = self.raw_data_dir / dataset
+        archive = local_archive or directory / filename
+        if local_archive is None and not archive.is_file():
+            directory.mkdir(parents=True, exist_ok=True)
+            url = f"https://zenodo.org/records/{record}/files/{filename}?download=1"
+            self._download_file(url, archive, expected_md5=checksum)
+        paths = extract_benchmark(archive, self.raw_data_dir, dataset)
+        logger.info("%s: verified archive and extracted %d recordings", dataset, len(paths))
+        return paths
 
-        Returns:
-            Paths of all files present locally after the operation.
-
-        Raises:
-            OSError: If the target directory cannot be created.
-        """
-        config = DATASETS["cwru"]
-        config.target_dir.mkdir(parents=True, exist_ok=True)
-        logger.info("Downloading %s subset to %s", config.full_name, config.target_dir)
-
-        downloaded: list[Path] = []
-        for filename, url in CWRU_SAMPLE_FILES.items():
-            destination = config.target_dir / filename
-            if destination.exists() and destination.stat().st_size > 0:
-                logger.info("Skipping %s (already present)", filename)
-                downloaded.append(destination)
-                continue
-            try:
-                self._download_file(url, destination)
-                downloaded.append(destination)
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                logger.error("Failed to download %s: %s", filename, exc)
-                logger.error(
-                    "If the URL has changed, download manually from %s", config.url
-                )
-
-        logger.info("CWRU download complete: %d/%d files available",
-                    len(downloaded), len(CWRU_SAMPLE_FILES))
-        return downloaded
-
-    def _download_file(self, url: str, destination: Path) -> None:
+    def _download_file(self, url: str, destination: Path, *, expected_md5: str | None = None) -> None:
         """Download ``url`` to ``destination`` with retries and atomic write.
 
         Args:
@@ -294,6 +325,8 @@ class DatasetManager:
                 ) as response, temp_path.open("wb") as handle:
                     while chunk := response.read(1024 * 256):
                         handle.write(chunk)
+                if expected_md5 is not None:
+                    verify_archive(temp_path, expected_md5)
                 temp_path.replace(destination)
                 logger.info(
                     "Saved %s (%.2f MB)",
@@ -301,7 +334,7 @@ class DatasetManager:
                     destination.stat().st_size / 1e6,
                 )
                 return
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
                 last_error = exc
                 logger.warning("Attempt %d failed: %s", attempt, exc)
                 temp_path.unlink(missing_ok=True)
@@ -319,11 +352,9 @@ class DatasetManager:
             config,
             steps=(
                 f"Visit {config.url}",
-                "Choose the SNR variant (-6 dB, 0 dB, or 6 dB) and machine type "
-                "(fan recordings are most relevant to turbine acoustics).",
-                "Download the desired ZIP archives (each ~10 GB).",
-                f"Extract the archives into {config.target_dir}/",
-                "Re-run this script with --status to verify.",
+                "Download 6_dB_valve.zip (Purohit et al., DOI 10.5281/zenodo.3384388, CC BY-SA 4.0).",
+                "Verify and extract with --mimii --archive PATH_TO_ZIP.",
+                "Keep each machine type/SNR in a separate raw root to avoid conflating recordings.",
             ),
         )
 
@@ -629,6 +660,8 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="Download the CWRU bearing dataset subset.")
     parser.add_argument("--mimii", action="store_true",
                         help="Show MIMII manual download instructions.")
+    parser.add_argument("--archive", type=Path,
+                        help="Verify and extract a local CWRU or MIMII valve archive.")
     parser.add_argument("--toyadmos", action="store_true",
                         help="Show ToyADMOS manual download instructions.")
     parser.add_argument("--windturbine", action="store_true",
@@ -668,13 +701,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
+    if args.archive is not None and (args.all or args.cwru == args.mimii):
+        parser.error("--archive requires exactly one of --cwru or --mimii")
     manager = DatasetManager()
     try:
         _run_requested_actions(manager, args)
     except KeyboardInterrupt:
         logger.warning("Interrupted by user.")
         return 1
-    except (RuntimeError, OSError, urllib.error.URLError) as exc:
+    except (RuntimeError, OSError, ValueError, zipfile.BadZipFile, urllib.error.URLError) as exc:
         logger.error("Fatal error: %s", exc)
         return 1
 
@@ -686,15 +721,17 @@ def _run_requested_actions(manager: "DatasetManager", args) -> None:
     """Run each dataset action requested via CLI flags (or ``--all``)."""
     actions = (
         (args.status, manager.show_dataset_status),
-        (args.cwru, manager.download_cwru),
-        (args.mimii, manager.download_mimii_instructions),
+        (args.cwru, lambda: manager.acquire_benchmark("cwru", args.archive)),
+        (args.mimii, lambda: manager.acquire_benchmark("mimii", args.archive)
+         if args.archive else manager.download_mimii_instructions()),
         (args.toyadmos, manager.download_toyadmos_instructions),
         (args.windturbine, manager.download_windturbine_instructions),
-        (args.synthetic, manager.create_sample_data),
     )
     for requested, action in actions:
         if requested or args.all:
             action()
+    if args.synthetic:
+        manager.create_sample_data()
 
 
 if __name__ == "__main__":
