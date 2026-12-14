@@ -1,44 +1,105 @@
-# ===== Packaging (librosa's util/files.py still imports pkg_resources.
-# pkg_resources ships inside setuptools, but two separate things can break
-# it: (1) modern venvs/CI images no longer install setuptools by default,
-# so it must be declared explicitly, and (2) setuptools>=82.0.0 removed
-# pkg_resources entirely, so the version must also be capped) =====
-setuptools<82
+# Project dependency closure for Python 3.12 on Linux/Windows CPU.
+-r requirements-api.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
 
-# ===== Core scientific stack =====
-numpy
-pandas
-scipy
-
-# ===== Visualization =====
-matplotlib
-seaborn
-
-# ===== Audio processing =====
-librosa
-soundfile
-pywavelets
-noisereduce
-audiomentations>=0.31.0
-
-# ===== Machine learning =====
-scikit-learn
-torch
-torchaudio
-
-# ===== Experiment tracking =====
-mlflow
-
-# ===== Model interpretability =====
-captum
-shap
-
-# ===== API & serving =====
-fastapi
-uvicorn
-
-# ===== Configuration =====
-pyyaml
-
-# ===== Testing =====
-pytest
+aiohappyeyeballs==2.7.1
+aiohttp==3.14.5
+aiosignal==1.4.0
+alembic==1.20.1
+attrs==26.1.0
+audiomentations==0.43.1
+audioread==3.1.0
+blinker==1.9.0
+cachetools==7.3.6
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+cloudpickle==3.1.3
+contourpy==1.4.0
+cryptography==48.0.1
+cycler==0.12.1
+databricks-sdk==0.176.0
+decorator==5.3.2
+docker==7.2.0
+filelock==4.2.4
+flask==3.1.3
+flask-cors==6.0.5
+fonttools==4.69.1
+frozenlist==1.8.0
+fsspec==2026.9.0
+gitdb==4.0.12
+gitpython==3.2.1
+google-auth==2.63.5
+graphene==3.4.3
+graphql-core==3.2.14
+graphql-relay==3.2.0
+gunicorn==26.2.0
+huey==3.5.5
+importlib-metadata==9.1.0
+itsdangerous==2.2.0
+jinja2==3.1.6
+joblib==1.6.0
+kiwisolver==1.5.1
+lazy-loader==0.6
+librosa==0.11.0
+llvmlite==0.50.0
+mako==1.4.3
+markupsafe==3.0.3
+matplotlib==3.10.8
+mlflow==3.13.0
+mlflow-skinny==3.13.0
+mlflow-tracing==3.13.0
+mpmath==1.3.0
+msgpack==1.2.4
+multidict==7.2.1
+networkx==3.7
+noisereduce==3.0.3
+numba==0.68.1
+numpy-minmax==0.6.0
+numpy-rms==0.7.0
+opentelemetry-api==1.46.1
+opentelemetry-proto==1.46.1
+opentelemetry-sdk==1.46.1
+opentelemetry-semantic-conventions==0.67b1
+packaging==26.4
+pandas==2.3.3
+pillow==13.0.0
+platformdirs==4.14.10
+pooch==1.9.0
+prettytable==3.19.0
+propcache==0.5.4
+protobuf==7.37.0
+pyarrow==24.0.0
+pyasn1==0.6.5
+pyasn1-modules==0.4.2
+pycparser==3.12
+pyparsing==3.3.3
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.4
+python-stretch==0.3.1
+pytz==2026.6
+pywavelets==1.9.0
+pyyaml==6.0.3
+requests==2.34.2
+scikit-learn==1.8.0
+scipy==1.17.0
+seaborn==0.13.2
+setuptools==75.5.0
+six==1.17.0
+skops==0.16.0
+smmap==5.0.3
+soundfile==0.14.0
+soxr==0.5.0.post1
+sqlalchemy==2.1.10
+sqlparse==0.6.1
+sympy==1.13.1
+threadpoolctl==3.8.0
+torch==2.6.0+cpu
+torchaudio==2.6.0+cpu
+tqdm==4.70.1
+tzdata==2026.6
+urllib3==2.8.0
+wcwidth==0.9.6
+werkzeug==3.1.9
+yarl==1.25.1
+zipp==4.1.2

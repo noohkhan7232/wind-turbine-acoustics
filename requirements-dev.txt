@@ -1,27 +1,15 @@
-# Full project and test dependencies, constrained for the Python 3.12 dev image.
+# Test dependency closure; project and API pins are inherited.
 -r requirements.txt
--r requirements-api.txt
-setuptools==75.5.0
-pandas==2.3.3
-scipy==1.17.0
-matplotlib==3.10.8
-seaborn==0.13.2
-librosa==0.11.0
-soundfile==0.14.0
-pywavelets==1.9.0
-noisereduce==3.0.3
-audiomentations==0.43.1
-scikit-learn==1.8.0
-mlflow==3.13.0
-captum==0.9.0
-shap==0.52.0
-pyyaml==6.0.3
-pytest==9.1.0
-torch==2.5.1
-torchaudio==2.5.1
-pytest-cov==7.0.0
-httpx==0.28.1
 
-# Exercise ONNX export/runtime tests in the dev image.
+coverage==7.18.0
+flatbuffers==26.12.11
+httpcore==1.0.9
+httpx==0.28.1
+iniconfig==2.3.1
+ml-dtypes==0.7.0
 onnx==1.22.0
 onnxruntime==1.27.0
+pluggy==1.7.0
+pygments==2.21.0
+pytest==9.1.0
+pytest-cov==7.0.0

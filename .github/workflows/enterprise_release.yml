@@ -17,6 +17,15 @@ jobs:
     name: Enterprise Release Pipeline
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
+      COVERAGE_FILE: ${{ runner.temp }}/.coverage
+      MPLCONFIGDIR: ${{ runner.temp }}/matplotlib
+      NUMBA_CACHE_DIR: ${{ runner.temp }}/numba
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,54 +37,73 @@ jobs:
 
       - name: Install
         run: |
-          python -m pip install --upgrade pip
-          pip install numpy pyyaml pytest pytest-cov
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
 
       - name: Resolve Version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ github.event.inputs.version }}
         run: |
-          if [ -n "${{ github.event.inputs.version }}" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          fi
+          VERSION="${REQUESTED_VERSION:-${GITHUB_REF_NAME#v}}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Version Validation
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python -c "import sys; sys.path.insert(0,'scripts'); from release_validator import SemanticVersion as V; assert V.is_valid('${{ steps.version.outputs.version }}'), 'invalid version'"
+          python -c "import os, sys; sys.path.insert(0,'scripts/week_11_phase_3'); from release_validator import SemanticVersion as V; assert V.is_valid(os.environ['RELEASE_VERSION']), 'invalid version'"
 
       - name: Tests
         env:
           PYTHONPATH: src:scripts
         run: |
-          pytest tests/ -q --cov=src --cov=scripts --cov-report=xml --junitxml=pytest_report.xml
+          pytest tests/ -q --cov=src --cov=scripts --cov-report=xml:"$RUNNER_TEMP/coverage.xml" --cov-report=term --junitxml="$RUNNER_TEMP/pytest_report.xml" -o cache_dir="$RUNNER_TEMP/pytest-cache"
+
+      - name: Coverage
+        run: |
           python - <<'PY'
-          import xml.etree.ElementTree as ET
-          rate = float(ET.parse("coverage.xml").getroot().get("line-rate", "0"))
-          open("coverage_value.txt", "w").write(f"{rate:.4f}")
+          import os, xml.etree.ElementTree as ET
+          rate = float(ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "coverage.xml")).getroot().get("line-rate", "0"))
+          print(f"coverage={rate:.4f}")
+          open(os.path.join(os.environ["RUNNER_TEMP"], "coverage_value.txt"), "w").write(f"{rate:.4f}")
+          cases = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "pytest_report.xml")).findall(".//testcase")
+          passed = sum(all(case.find(tag) is None for tag in ("failure", "error", "skipped")) for case in cases)
+          failed = sum(any(case.find(tag) is not None for tag in ("failure", "error")) for case in cases)
+          open(os.path.join(os.environ["RUNNER_TEMP"], "test_counts.txt"), "w").write(f"{passed} {failed}\n")
+          print(f"passed={passed} failed={failed}")
           PY
-
-      - name: Release Validation
-        run: |
-          COV=$(cat coverage_value.txt)
-          python scripts/week_11_phase_3/release_validator.py --root . \
-            --version "${{ steps.version.outputs.version }}" \
-            --notes "Automated release ${{ steps.version.outputs.version }}" \
-            --coverage "$COV" \
-            --output release_report.json
-
-      - name: Documentation Validation
-        run: |
-          test -d docs && ls docs/*.md
-
-      - name: Deployment Readiness
-        run: |
-          python scripts/week_11_phase_3/deployment_readiness.py --root . --output deployment_report.json
 
       - name: Artifact Packaging
         run: |
-          mkdir -p dist
-          tar --exclude='./dist' --exclude='./.git' -czf "dist/release-${{ steps.version.outputs.version }}.tar.gz" .
+          git archive --format=tar.gz --output="$RUNNER_TEMP/release-${{ steps.version.outputs.version }}.tar.gz" HEAD
+
+      - name: Release Validation
+        run: |
+          COV=$(cat "$RUNNER_TEMP/coverage_value.txt")
+          read PASSED FAILED < "$RUNNER_TEMP/test_counts.txt"
+          DIRTY=()
+          if [ -n "$(git status --porcelain)" ]; then DIRTY=(--dirty); fi
+          python scripts/week_11_phase_3/release_validator.py --root . \
+            --version "${{ steps.version.outputs.version }}" \
+            --notes "Automated release ${{ steps.version.outputs.version }}" \
+            --coverage "$COV" --tests-passed "$PASSED" --tests-failed "$FAILED" \
+            --artifact "$RUNNER_TEMP/release-${{ steps.version.outputs.version }}.tar.gz" "${DIRTY[@]}" \
+            --output "$RUNNER_TEMP/release_report.json"
+
+      - name: Documentation Validation
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          files = sorted(Path("docs").rglob("*.md"))
+          assert files, "No Markdown documentation found under docs/"
+          for path in files:
+              print(path)
+          PY
+
+      - name: Deployment Readiness
+        run: |
+          python scripts/week_11_phase_3/deployment_readiness.py --root . --output "$RUNNER_TEMP/deployment_report.json"
 
       - name: Release Summary
         if: always()
@@ -84,8 +112,8 @@ jobs:
           python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json, os
           for label, path in [("Release", "release_report.json"), ("Deployment", "deployment_report.json")]:
-              if os.path.exists(path):
-                  d = json.load(open(path))
+              if os.path.exists(os.path.join(os.environ["RUNNER_TEMP"], path)):
+                  d = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], path)))
                   print(f"- **{label}**: {d.get('verdict') or d.get('overall_status')} ({d.get('score') or d.get('readiness_percentage')})")
           PY
 
@@ -94,6 +122,6 @@ jobs:
         with:
           name: release-${{ steps.version.outputs.version }}
           path: |
-            dist/*.tar.gz
-            release_report.json
-            deployment_report.json
+            ${{ runner.temp }}/release-*.tar.gz
+            ${{ runner.temp }}/release_report.json
+            ${{ runner.temp }}/deployment_report.json

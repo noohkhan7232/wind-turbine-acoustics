@@ -19,6 +19,15 @@ jobs:
     name: Enterprise Validation Pipeline
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPYCACHEPREFIX: ${{ runner.temp }}/pycache
+      COVERAGE_FILE: ${{ runner.temp }}/.coverage
+      MPLCONFIGDIR: ${{ runner.temp }}/matplotlib
+      NUMBA_CACHE_DIR: ${{ runner.temp }}/numba
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -30,9 +39,8 @@ jobs:
 
       - name: Dependency Install
         run: |
-          python -m pip install --upgrade pip
-          pip install numpy pyyaml pytest pytest-cov
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
 
       - name: Static Validation
         run: |
@@ -40,27 +48,33 @@ jobs:
 
       - name: Repository Validation
         run: |
-          python scripts/week_11_phase_3/validate_repository.py --root . --output repository_report.json
+          python scripts/week_11_phase_3/validate_repository.py --root . --output "$RUNNER_TEMP/repository_report.json"
 
       - name: Pytest
         env:
           PYTHONPATH: src:scripts
         run: |
-          pytest tests/ -q --cov=src --cov=scripts --cov-report=xml --cov-report=term --junitxml=pytest_report.xml
+          pytest tests/ -q --cov=src --cov=scripts --cov-report=xml:"$RUNNER_TEMP/coverage.xml" --cov-report=term --junitxml="$RUNNER_TEMP/pytest_report.xml" -o cache_dir="$RUNNER_TEMP/pytest-cache"
 
       - name: Coverage
         run: |
           python - <<'PY'
-          import xml.etree.ElementTree as ET
-          rate = float(ET.parse("coverage.xml").getroot().get("line-rate", "0"))
+          import os, xml.etree.ElementTree as ET
+          rate = float(ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "coverage.xml")).getroot().get("line-rate", "0"))
           print(f"coverage={rate:.4f}")
-          open("coverage_value.txt", "w").write(f"{rate:.4f}")
+          open(os.path.join(os.environ["RUNNER_TEMP"], "coverage_value.txt"), "w").write(f"{rate:.4f}")
+          cases = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "pytest_report.xml")).findall(".//testcase")
+          passed = sum(all(case.find(tag) is None for tag in ("failure", "error", "skipped")) for case in cases)
+          failed = sum(any(case.find(tag) is not None for tag in ("failure", "error")) for case in cases)
+          open(os.path.join(os.environ["RUNNER_TEMP"], "test_counts.txt"), "w").write(f"{passed} {failed}\n")
+          print(f"passed={passed} failed={failed}")
           PY
 
       - name: Quality Gate
         run: |
-          COV=$(cat coverage_value.txt)
-          python scripts/week_11_phase_3/quality_gate.py --root . --coverage "$COV" --output quality_report.json
+          COV=$(cat "$RUNNER_TEMP/coverage_value.txt")
+          read PASSED FAILED < "$RUNNER_TEMP/test_counts.txt"
+          python scripts/week_11_phase_3/quality_gate.py --root . --coverage "$COV" --tests-passed "$PASSED" --tests-failed "$FAILED" --output "$RUNNER_TEMP/quality_report.json"
 
       - name: Monitoring Validation
         env:
@@ -78,7 +92,7 @@ jobs:
 
       - name: Build Validation
         run: |
-          python scripts/week_11_phase_3/deployment_readiness.py --root . --output deployment_report.json
+          python scripts/week_11_phase_3/deployment_readiness.py --root . --output "$RUNNER_TEMP/deployment_report.json"
 
       - name: Summary
         if: always()
@@ -89,8 +103,8 @@ jobs:
           for label, path in [("Repository", "repository_report.json"),
                               ("Quality Gate", "quality_report.json"),
                               ("Deployment", "deployment_report.json")]:
-              if os.path.exists(path):
-                  data = json.load(open(path))
+              if os.path.exists(os.path.join(os.environ["RUNNER_TEMP"], path)):
+                  data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], path)))
                   status = data.get("verdict") or data.get("overall_status") or data.get("report", {}).get("overall_status")
                   score = data.get("score") or data.get("quality_score") or data.get("readiness_percentage")
                   print(f"- **{label}**: {status} (score: {score})")
@@ -101,4 +115,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: validation-reports
-          path: "*_report.json"
+          path: ${{ runner.temp }}/*_report.json

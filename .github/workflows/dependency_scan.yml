@@ -19,6 +19,8 @@ jobs:
     name: Dependency Consistency Scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,41 +30,64 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Dependency Install
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
       - name: Dependency Consistency, Conflicts, Duplicates, Unused
         run: |
           python - <<'PY'
-          import os, re, sys
-          report = {"manifests": [], "duplicates": [], "conflicts": [], "unsafe": [], "unused": []}
+          import ast, importlib.metadata, json, sys
+          from pathlib import Path
+          from packaging.requirements import Requirement
+          from packaging.utils import canonicalize_name
+
+          report = {"manifests": [], "duplicates": [], "conflicts": [], "unsafe": [], "unpinned": [], "unused": []}
           unsafe = {"pickle5", "telnetlib", "left-pad"}
-          path = "requirements.txt"
-          seen = {}
-          if os.path.exists(path):
-              report["manifests"].append(path)
-              for raw in open(path):
+          seen, visited = {}, set()
+
+          def visit(path):
+              path = path.resolve()
+              if path in visited:
+                  return
+              visited.add(path)
+              report["manifests"].append(path.name)
+              for raw in path.read_text().splitlines():
                   line = raw.split("#", 1)[0].strip()
+                  if line.startswith("-r "):
+                      visit(path.parent / line[3:].strip())
+                      continue
                   if not line or line.startswith("-"):
                       continue
-                  name = re.split(r"[=<>~!]", line, 1)[0].strip().lower()
-                  ver = line[len(name):]
+                  req = Requirement(line)
+                  name = canonicalize_name(req.name)
                   if name in unsafe:
                       report["unsafe"].append(name)
                   if name in seen:
                       report["duplicates"].append(name)
-                      if seen[name] != ver:
+                      if seen[name] != str(req):
                           report["conflicts"].append(name)
-                  seen[name] = ver
-          # Unused: declared but never imported anywhere in src/scripts.
-          declared = set(seen)
+                  specs = list(req.specifier)
+                  if len(specs) != 1 or specs[0].operator != "==" or "*" in specs[0].version:
+                      report["unpinned"].append(name)
+                  seen[name] = str(req)
+
+          for path in sorted(Path(".").glob("requirements*.txt")):
+              visit(path)
           used = set()
-          for base in ("src", "scripts"):
-              for dp, _, fs in os.walk(base):
-                  for f in fs:
-                      if f.endswith(".py"):
-                          for m in re.findall(r"^\s*(?:import|from)\s+([a-zA-Z0-9_]+)",
-                                              open(os.path.join(dp, f)).read(), re.M):
-                              used.add(m.lower())
-          report["unused"] = sorted(declared - used - {"pytest", "pytest-cov"})
-          print(report)
-          if report["conflicts"] or report["unsafe"]:
+          for base in ("src", "scripts", "tests"):
+              for path in Path(base).rglob("*.py"):
+                  for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                      if isinstance(node, ast.Import):
+                          used.update(alias.name.split(".")[0] for alias in node.names)
+                      elif isinstance(node, ast.ImportFrom) and node.module:
+                          used.add(node.module.split(".")[0])
+          aliases = importlib.metadata.packages_distributions()
+          imported = {canonicalize_name(dist) for module in used for dist in aliases.get(module, [module])}
+          required = {canonicalize_name(Requirement(dep).name) for dist in importlib.metadata.distributions() for dep in dist.requires or []}
+          report["unused"] = sorted(set(seen) - imported - required - {"uvicorn", "pytest-cov", "setuptools"})
+          print(json.dumps(report, indent=2))
+          if any(report[key] for key in ("duplicates", "conflicts", "unsafe", "unpinned")):
               sys.exit(1)
           PY

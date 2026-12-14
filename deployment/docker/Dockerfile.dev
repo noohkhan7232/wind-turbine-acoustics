@@ -11,11 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y build-essential libsndfile1 libgomp1 \
+    && apt-get install --no-install-recommends -y build-essential git libsndfile1 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# CPU wheels avoid downloading GPU libraries for the development test suite.
-RUN pip install --no-cache-dir torch==2.5.1 torchaudio==2.5.1 --index-url https://download.pytorch.org/whl/cpu
 COPY requirements.txt requirements-api.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 
