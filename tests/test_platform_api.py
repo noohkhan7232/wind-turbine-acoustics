@@ -963,3 +963,44 @@ class TestMalformedRequests:
         srv = _server()
         for path in _POST_PATHS:
             assert srv.dispatch("POST", path, {})[0] == 400
+
+@pytest.mark.parametrize("path,expected", [
+    ("/health", 200),
+    ("/configs/config.yaml", 404),
+    ("/src/api/platform_api.py", 404),
+])
+def test_asgi_health_and_source_isolation(path, expected):
+    from fastapi.testclient import TestClient
+
+    with TestClient(create_app()) as client:
+        response = client.get(path)
+    assert response.status_code == expected
+    if path == "/health":
+        assert response.json() == {
+            "status": "ok", "endpoint": "/health",
+            "data": {"status": "healthy", "version": API_VERSION}, "error": None,
+        }
+
+
+@pytest.mark.parametrize("path", _POST_PATHS)
+def test_asgi_fleet_routes_preserve_response_envelope(path):
+    from fastapi.testclient import TestClient
+
+    with TestClient(create_app()) as client:
+        response = client.post(path, json=_body(n=2))
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["endpoint"] == path
+    assert body["error"] is None
+    assert isinstance(body["data"], dict)
+
+
+def test_asgi_validation_preserves_error_response():
+    from fastapi.testclient import TestClient
+
+    with TestClient(create_app()) as client:
+        response = client.post("/fleet/summary", json={"assets": []})
+    assert response.status_code == 400
+    assert response.json()["status"] == "error"
+    assert response.json()["endpoint"] == "/fleet/summary"
