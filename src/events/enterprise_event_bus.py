@@ -509,6 +509,9 @@ class EventFilter:
             return False
         if self.time_end is not None and event.timestamp > self.time_end:
             return False
+        return self._matches_context(event)
+
+    def _matches_context(self, event: EnterpriseEvent) -> bool:
         if self.workflow_id is not None and self._field(event, "workflow_id") != self.workflow_id:
             return False
         if self.process_id is not None and self._field(event, "process_id") != self.process_id:

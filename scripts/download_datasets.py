@@ -165,6 +165,29 @@ def verify_archive(path: Path, expected_md5: str) -> None:
         raise ValueError(f"Publisher checksum mismatch for {path.name}: {actual}")
 
 
+def _benchmark_members(
+    source: zipfile.ZipFile, dataset: str, cwru_files: set[str],
+) -> dict[Path, zipfile.ZipInfo]:
+    """Select expected members and reject duplicate recording paths."""
+    members: dict[Path, zipfile.ZipInfo] = {}
+    for entry in source.infolist():
+        parts = entry.filename.split("/")
+        if entry.is_dir():
+            continue
+        if dataset == "cwru" and parts[-1] in cwru_files:
+            relative = Path(parts[-1])
+        elif dataset == "mimii" and len(parts) >= 4 and re.fullmatch(
+            r"valve/id_\d+/(normal|abnormal)/[A-Za-z0-9_.-]+\.wav", "/".join(parts[-4:])
+        ):
+            relative = Path(*parts[-4:])
+        else:
+            continue
+        if relative in members:
+            raise ValueError(f"Duplicate archive member for {relative}")
+        members[relative] = entry
+    return members
+
+
 def extract_benchmark(archive: Path, raw_root: Path, dataset: str) -> list[Path]:
     """Extract only expected data members, never an arbitrary ZIP path."""
     from prepare_benchmarks import cwru_catalog
@@ -173,23 +196,9 @@ def extract_benchmark(archive: Path, raw_root: Path, dataset: str) -> list[Path]
     target = raw_root / dataset
     paths = []
     with zipfile.ZipFile(archive) as source:
-        members = {}
-        for entry in source.infolist():
-            parts = entry.filename.split("/")
-            if entry.is_dir():
-                continue
-            if dataset == "cwru" and parts[-1] in cwru_catalog():
-                relative = Path(parts[-1])
-            elif dataset == "mimii" and len(parts) >= 4 and re.fullmatch(
-                r"valve/id_\d+/(normal|abnormal)/[A-Za-z0-9_.-]+\.wav", "/".join(parts[-4:])
-            ):
-                relative = Path(*parts[-4:])
-            else:
-                continue
-            if relative in members:
-                raise ValueError(f"Duplicate archive member for {relative}")
-            members[relative] = entry
-        if not members or (dataset == "cwru" and len(members) != len(cwru_catalog())):
+        cwru_files = set(cwru_catalog()) if dataset == "cwru" else set()
+        members = _benchmark_members(source, dataset, cwru_files)
+        if not members or (dataset == "cwru" and len(members) != len(cwru_files)):
             raise ValueError(f"Expected benchmark recordings missing in {archive.name}")
         for relative, entry in sorted(members.items()):
             path = target / relative

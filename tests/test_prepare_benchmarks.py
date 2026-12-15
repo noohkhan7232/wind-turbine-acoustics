@@ -122,7 +122,7 @@ def test_synthetic_bandwidth_match_removes_class_specific_high_band(tmp_path):
     assert abs(after[0] - after[1]) < 1e-12
 
 
-def test_synthetic_load_folds_and_severity_are_disjoint():
+def _synthetic_cwru_severity_catalog():
     records = []
     for r in synthetic_records(CWRU_LABELS, ["0", "1", "2", "3"]):
         if r.label == "normal":
@@ -131,6 +131,11 @@ def test_synthetic_load_folds_and_severity_are_disjoint():
             records.extend(replace(r, path=f"{r.path}-{severity}", sha256=f"{r.sha256}-{severity}",
                                    severity_inches=severity)
                            for severity in ("0.007", "0.014", "0.021"))
+    return records
+
+
+def test_synthetic_load_folds_and_severity_are_disjoint():
+    records = _synthetic_cwru_severity_catalog()
     test_files = set()
     for load in ("0", "1", "2", "3"):
         splits = split_recordings(records, "cwru_leave_one_load_out", 42, test_load=load)

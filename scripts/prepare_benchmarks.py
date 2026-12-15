@@ -105,23 +105,28 @@ def validate_splits(splits: dict[str, list[Recording]], labels: tuple[str, ...],
         seen_paths.update(paths)
 
 
+def _split_mimii_per_id(records: list[Recording], seed: int) -> dict[str, list[Recording]]:
+    """Split each machine ID into normal-only training and mixed test files."""
+    splits = {"train": [], "test": []}
+    rng = random.Random(seed)
+    for group in sorted({record.group for record in records}):
+        members = [r for r in records if r.group == group]
+        normal = sorted((r for r in members if r.label == "normal"), key=lambda r: r.path)
+        abnormal = sorted((r for r in members if r.label == "abnormal"), key=lambda r: r.path)
+        if len(normal) < 2 or not abnormal:
+            raise ValueError(f"{group} needs at least two normal and one abnormal recording")
+        rng.shuffle(normal)
+        cut = max(1, int(0.7 * len(normal)))
+        splits["train"].extend(normal[:cut])
+        splits["test"].extend(normal[cut:] + abnormal)
+    validate_splits(splits, MIMII_LABELS, within_id=True)
+    return splits
+
+
 def split_recordings(records: list[Recording], protocol: str, seed: int,
                      *, test_load: str | None = None) -> dict[str, list[Recording]]:
     if protocol == "mimii_standard_per_id":
-        splits = {"train": [], "test": []}
-        rng = random.Random(seed)
-        for group in sorted({record.group for record in records}):
-            members = [r for r in records if r.group == group]
-            normal = sorted((r for r in members if r.label == "normal"), key=lambda r: r.path)
-            abnormal = sorted((r for r in members if r.label == "abnormal"), key=lambda r: r.path)
-            if len(normal) < 2 or not abnormal:
-                raise ValueError(f"{group} needs at least two normal and one abnormal recording")
-            rng.shuffle(normal)
-            cut = max(1, int(0.7 * len(normal)))
-            splits["train"].extend(normal[:cut])
-            splits["test"].extend(normal[cut:] + abnormal)
-        validate_splits(splits, MIMII_LABELS, within_id=True)
-        return splits
+        return _split_mimii_per_id(records, seed)
 
     labels = MIMII_LABELS if protocol.startswith("mimii_") else CWRU_LABELS
     groups = sorted({record.group for record in records})
@@ -139,12 +144,18 @@ def split_recordings(records: list[Recording], protocol: str, seed: int,
     splits = {name: sorted((r for r in records if r.group in group), key=lambda r: r.path)
               for name, group in assignments.items()}
     if protocol == "cwru_hard_severity":
-        splits = {name: [r for r in files if r.label == "normal"
-                         or (r.severity_inches == HELD_SEVERITY) == (name == "test")]
-                  for name, files in splits.items()}
-        if not any(r.severity_inches == HELD_SEVERITY for r in splits["test"]):
-            raise ValueError("The held-out fault severity is missing")
+        splits = _hold_out_severity(splits)
     validate_splits(splits, labels)
+    return splits
+
+
+def _hold_out_severity(splits: dict[str, list[Recording]]) -> dict[str, list[Recording]]:
+    """Retain only the held severity in test and exclude it from other splits."""
+    splits = {name: [r for r in files if r.label == "normal"
+                     or (r.severity_inches == HELD_SEVERITY) == (name == "test")]
+              for name, files in splits.items()}
+    if not any(r.severity_inches == HELD_SEVERITY for r in splits["test"]):
+        raise ValueError("The held-out fault severity is missing")
     return splits
 
 
@@ -264,6 +275,70 @@ def protocol_manifest(root, records, splits, dataset, config, measurements, *, w
     return manifest
 
 
+PROTOCOL_DESCRIPTIONS = {
+    "cwru_standard": "Seeded load-disjoint train/validation/test; same assignment as the original standard split.",
+    "cwru_leave_one_load_out": "One test load per fold and a separate seeded validation load.",
+    "cwru_hard_severity": "Test uses only 0.021-inch faults and normal files at 3 HP. Exclude the crossed cells.",
+    "mimii_standard_per_id": "Seeded 70% of normal files per ID train; remaining normal plus all abnormal files test.",
+    "mimii_hard_cross_id": "Train, validation and test use disjoint machine IDs.",
+}
+
+
+def _protocol_metadata(
+    protocol: str, records: list[Recording], config: AudioConfig, *,
+    dataset: str, seed: int, machine: str | None, snr_db: int | None, within_id: bool,
+) -> dict:
+    """Describe the protocol and its shared acquisition factors."""
+    shared = ({"rig": "CWRU test rig", "channel": "drive-end"}
+              if dataset == "cwru" else {"machine_type": machine, "snr_db": snr_db})
+    if within_id:
+        shared["machine_ids"] = sorted({r.group for r in records})
+    meta = {
+        "dataset": dataset, "protocol": protocol, "seed": seed,
+        "group_key": ("motor_load_hp" if dataset == "cwru"
+                      else "recording_within_machine_id" if within_id else "machine_id"),
+        "shared_factors": shared, "sample_rate": config.sample_rate,
+        "window_seconds": config.duration, "description": PROTOCOL_DESCRIPTIONS[protocol],
+        "labels": list(CWRU_LABELS if dataset == "cwru" else MIMII_LABELS),
+    }
+    if dataset == "cwru":
+        meta["bandwidth"] = {"common_rate_hz": CWRU_COMMON_RATE, "cutoff_hz": CWRU_CUTOFF_HZ}
+    return meta
+
+
+def _build_manifests(
+    args: argparse.Namespace, root: Path, records: list[Recording],
+    config: AudioConfig, measurements: dict[str, RecordingStats],
+) -> tuple[dict, dict]:
+    """Build split memberships and statistics from the same measured recordings."""
+    protocols = (("cwru_standard", "cwru_leave_one_load_out", "cwru_hard_severity")
+                 if args.dataset == "cwru" else ("mimii_standard_per_id", "mimii_hard_cross_id"))
+    result = {}
+    manifests = {}
+    for protocol in protocols:
+        within_id = protocol == "mimii_standard_per_id"
+        meta = _protocol_metadata(
+            protocol, records, config, dataset=args.dataset, seed=args.seed,
+            machine=args.machine, snr_db=args.snr_db, within_id=within_id,
+        )
+        if protocol == "cwru_leave_one_load_out":
+            folds = []
+            for load in sorted({r.group for r in records}):
+                splits = split_recordings(records, protocol, args.seed, test_load=load)
+                folds.append({"test_load_hp": int(load)} | protocol_manifest(
+                    root, records, splits, args.dataset, config, measurements))
+            manifests[protocol] = meta | {"folds": folds}
+            result[protocol] = meta | {"folds": [
+                {k: v for k, v in fold.items() if k != "splits"} for fold in folds]}
+            continue
+        splits = split_recordings(records, protocol, args.seed)
+        manifest = meta | protocol_manifest(
+            root, records, splits, args.dataset, config, measurements, within_id=within_id)
+        manifests[protocol] = manifest
+        result[protocol] = {k: v for k, v in manifest.items() if k != "splits"}
+    return manifests, result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", choices=["cwru", "mimii"])
@@ -283,48 +358,7 @@ def main(argv: list[str] | None = None) -> int:
         root = args.raw_root / args.dataset
         records = discover(root, args.dataset, machine=args.machine)
         measurements = {r.path: measure_recording(root, r, args.dataset, config) for r in records}
-        protocols = (("cwru_standard", "cwru_leave_one_load_out", "cwru_hard_severity")
-                     if args.dataset == "cwru" else ("mimii_standard_per_id", "mimii_hard_cross_id"))
-        descriptions = {
-            "cwru_standard": "Seeded load-disjoint train/validation/test; same assignment as the original standard split.",
-            "cwru_leave_one_load_out": "One test load per fold and a separate seeded validation load.",
-            "cwru_hard_severity": "Test uses only 0.021-inch faults and normal files at 3 HP. Exclude the crossed cells.",
-            "mimii_standard_per_id": "Seeded 70% of normal files per ID train; remaining normal plus all abnormal files test.",
-            "mimii_hard_cross_id": "Train, validation and test use disjoint machine IDs.",
-        }
-        result = {}
-        manifests = {}
-        for protocol in protocols:
-            within_id = protocol == "mimii_standard_per_id"
-            shared = ({"rig": "CWRU test rig", "channel": "drive-end"}
-                      if args.dataset == "cwru" else {"machine_type": args.machine, "snr_db": args.snr_db})
-            if within_id:
-                shared["machine_ids"] = sorted({r.group for r in records})
-            meta = {
-                "dataset": args.dataset, "protocol": protocol, "seed": args.seed,
-                "group_key": ("motor_load_hp" if args.dataset == "cwru"
-                              else "recording_within_machine_id" if within_id else "machine_id"),
-                "shared_factors": shared, "sample_rate": config.sample_rate,
-                "window_seconds": config.duration, "description": descriptions[protocol],
-                "labels": list(CWRU_LABELS if args.dataset == "cwru" else MIMII_LABELS),
-            }
-            if args.dataset == "cwru":
-                meta["bandwidth"] = {"common_rate_hz": CWRU_COMMON_RATE, "cutoff_hz": CWRU_CUTOFF_HZ}
-            if protocol == "cwru_leave_one_load_out":
-                folds = []
-                for load in sorted({r.group for r in records}):
-                    splits = split_recordings(records, protocol, args.seed, test_load=load)
-                    folds.append({"test_load_hp": int(load)} | protocol_manifest(
-                        root, records, splits, args.dataset, config, measurements))
-                manifests[protocol] = meta | {"folds": folds}
-                result[protocol] = meta | {"folds": [
-                    {k: v for k, v in fold.items() if k != "splits"} for fold in folds]}
-                continue
-            splits = split_recordings(records, protocol, args.seed)
-            manifest = meta | protocol_manifest(
-                root, records, splits, args.dataset, config, measurements, within_id=within_id)
-            manifests[protocol] = manifest
-            result[protocol] = {k: v for k, v in manifest.items() if k != "splits"}
+        manifests, result = _build_manifests(args, root, records, config, measurements)
         args.splits_dir.mkdir(parents=True, exist_ok=True)
         for protocol, manifest in manifests.items():
             path = args.splits_dir / f"{protocol}.json"
