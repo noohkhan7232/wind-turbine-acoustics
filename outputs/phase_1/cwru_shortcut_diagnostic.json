@@ -1,0 +1,254 @@
+{
+  "band_fraction_floor": 1e-12,
+  "chance_balanced_accuracy": 0.5,
+  "cutoff_hz": 5500,
+  "labels_in_confusion_matrix": [
+    "normal",
+    "fault"
+  ],
+  "rolloff_fraction": 0.85,
+  "seed": 42,
+  "stages": {
+    "after": {
+      "above_cutoff": {
+        "accuracy": 0.9,
+        "balanced_accuracy": 0.5,
+        "confusion": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            9
+          ]
+        ]
+      },
+      "centroid_rolloff": {
+        "accuracy": 1.0,
+        "balanced_accuracy": 1.0,
+        "confusion": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            9
+          ]
+        ]
+      },
+      "recordings_by_class": {
+        "train": {
+          "ball": 6,
+          "inner_race": 6,
+          "normal": 2,
+          "outer_race": 6
+        },
+        "validation": {
+          "ball": 3,
+          "inner_race": 3,
+          "normal": 1,
+          "outer_race": 3
+        }
+      },
+      "validation_features": [
+        {
+          "band_fraction": 1.0646315355315e-14,
+          "centroid_hz": 2225.0618132772574,
+          "class": "normal",
+          "path": "100.mat",
+          "rolloff_hz": 4261.0
+        },
+        {
+          "band_fraction": 1.0338383557714163e-14,
+          "centroid_hz": 2857.5375949969184,
+          "class": "inner_race",
+          "path": "108.mat",
+          "rolloff_hz": 3671.3
+        },
+        {
+          "band_fraction": 1.059470140267406e-14,
+          "centroid_hz": 2985.4501830724357,
+          "class": "ball",
+          "path": "121.mat",
+          "rolloff_hz": 3409.6
+        },
+        {
+          "band_fraction": 1.0598722098668087e-14,
+          "centroid_hz": 3232.2659707161292,
+          "class": "outer_race",
+          "path": "133.mat",
+          "rolloff_hz": 3551.7
+        },
+        {
+          "band_fraction": 1.065230802871353e-14,
+          "centroid_hz": 2908.1467467159046,
+          "class": "inner_race",
+          "path": "172.mat",
+          "rolloff_hz": 3553.9
+        },
+        {
+          "band_fraction": 1.0523889532986896e-14,
+          "centroid_hz": 2511.146372472228,
+          "class": "ball",
+          "path": "188.mat",
+          "rolloff_hz": 3284.0
+        },
+        {
+          "band_fraction": 1.056630157379875e-14,
+          "centroid_hz": 2907.7257661776907,
+          "class": "outer_race",
+          "path": "200.mat",
+          "rolloff_hz": 3732.3
+        },
+        {
+          "band_fraction": 1.0557717826614569e-14,
+          "centroid_hz": 2783.6550324598907,
+          "class": "inner_race",
+          "path": "212.mat",
+          "rolloff_hz": 3199.7
+        },
+        {
+          "band_fraction": 1.0674959892008773e-14,
+          "centroid_hz": 2592.392015220702,
+          "class": "ball",
+          "path": "225.mat",
+          "rolloff_hz": 3388.6
+        },
+        {
+          "band_fraction": 1.0646550406957864e-14,
+          "centroid_hz": 3104.0123065337934,
+          "class": "outer_race",
+          "path": "237.mat",
+          "rolloff_hz": 3535.3
+        }
+      ]
+    },
+    "before": {
+      "above_cutoff": {
+        "accuracy": 1.0,
+        "balanced_accuracy": 1.0,
+        "confusion": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            9
+          ]
+        ]
+      },
+      "centroid_rolloff": {
+        "accuracy": 1.0,
+        "balanced_accuracy": 1.0,
+        "confusion": [
+          [
+            1,
+            0
+          ],
+          [
+            0,
+            9
+          ]
+        ]
+      },
+      "recordings_by_class": {
+        "train": {
+          "ball": 6,
+          "inner_race": 6,
+          "normal": 2,
+          "outer_race": 6
+        },
+        "validation": {
+          "ball": 3,
+          "inner_race": 3,
+          "normal": 1,
+          "outer_race": 3
+        }
+      },
+      "validation_features": [
+        {
+          "band_fraction": 0.235595765709877,
+          "centroid_hz": 3666.78820259429,
+          "class": "normal",
+          "path": "100.mat",
+          "rolloff_hz": 8407.0
+        },
+        {
+          "band_fraction": 4.2120815305679574e-05,
+          "centroid_hz": 2857.712488547171,
+          "class": "inner_race",
+          "path": "108.mat",
+          "rolloff_hz": 3671.3
+        },
+        {
+          "band_fraction": 1.9861490136463546e-05,
+          "centroid_hz": 2985.532724455261,
+          "class": "ball",
+          "path": "121.mat",
+          "rolloff_hz": 3409.6
+        },
+        {
+          "band_fraction": 0.00012854185624746605,
+          "centroid_hz": 3232.576045468927,
+          "class": "outer_race",
+          "path": "133.mat",
+          "rolloff_hz": 3551.7
+        },
+        {
+          "band_fraction": 0.0001365252428513486,
+          "centroid_hz": 2908.6547993184768,
+          "class": "inner_race",
+          "path": "172.mat",
+          "rolloff_hz": 3554.3
+        },
+        {
+          "band_fraction": 1.4878665388096124e-05,
+          "centroid_hz": 2511.1937528166204,
+          "class": "ball",
+          "path": "188.mat",
+          "rolloff_hz": 3284.0
+        },
+        {
+          "band_fraction": 0.0003336181689519435,
+          "centroid_hz": 2908.719355919179,
+          "class": "outer_race",
+          "path": "200.mat",
+          "rolloff_hz": 3732.6
+        },
+        {
+          "band_fraction": 6.96820695338829e-05,
+          "centroid_hz": 2783.972481246601,
+          "class": "inner_race",
+          "path": "212.mat",
+          "rolloff_hz": 3200.0
+        },
+        {
+          "band_fraction": 0.0001272072819119785,
+          "centroid_hz": 2592.8103292672545,
+          "class": "ball",
+          "path": "225.mat",
+          "rolloff_hz": 3388.8
+        },
+        {
+          "band_fraction": 7.462273933924734e-05,
+          "centroid_hz": 3104.1989163681037,
+          "class": "outer_race",
+          "path": "237.mat",
+          "rolloff_hz": 3535.3
+        }
+      ]
+    }
+  },
+  "target": "normal versus fault",
+  "train_loads_hp": [
+    "1",
+    "2"
+  ],
+  "unit": "recording",
+  "validation_loads_hp": [
+    "3"
+  ]
+}

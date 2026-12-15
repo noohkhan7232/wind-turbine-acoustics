@@ -574,6 +574,57 @@ class MaintenanceDecisionAgent:
             Tuple ``(score, triggered_rules, reasons)``.
         """
         cfg = self.config
+        score, rules, reasons = self._score_health_and_rul(cfg, trend, rul)
+
+        # --- Failure probability ---
+        p = risk.dominant_probability
+        if p >= cfg.risk_critical:
+            score += 4
+            rules.append("critical_failure_risk")
+            reasons.append(f"failure probability critical ({p:.2f})")
+        elif p >= cfg.risk_high:
+            score += 2
+            rules.append("high_failure_risk")
+            reasons.append(f"failure probability high ({p:.2f})")
+        elif p >= cfg.risk_elevated:
+            score += 1
+            rules.append("elevated_failure_risk")
+            reasons.append(f"failure probability elevated ({p:.2f})")
+
+        # --- Risk level (categorical reinforcement) ---
+        if risk.risk_level == RiskLevel.CRITICAL:
+            score += 2
+            rules.append("critical_risk_level")
+        elif risk.risk_level == RiskLevel.HIGH:
+            score += 1
+            rules.append("high_risk_level")
+
+        # --- Change-point event ---
+        if trend.has_change_point:
+            score += 1
+            rules.append("regime_change_detected")
+            reasons.append(
+                f"regime change at step {trend.change_index} "
+                f"(magnitude {trend.change_magnitude:.1f})"
+            )
+
+        # --- Early-warning reinforcement ---
+        if trend.warning == EarlyWarning.CRITICAL:
+            score += 2
+            rules.append("critical_early_warning")
+        elif trend.warning == EarlyWarning.WARNING:
+            score += 1
+            rules.append("early_warning")
+
+        return score, rules, reasons
+
+    @staticmethod
+    def _score_health_and_rul(
+        cfg: MaintenanceDecisionConfig,
+        trend: HealthTrendResult,
+        rul: RULPrediction,
+    ) -> tuple[int, list[str], list[str]]:
+        """Score current health, trend direction and remaining useful life."""
         score = 0
         rules: list[str] = []
         reasons: list[str] = []
@@ -628,46 +679,6 @@ class MaintenanceDecisionAgent:
                 score += 1
                 rules.append("moderate_rul")
                 reasons.append(f"moderate remaining life (RUL {rul.rul:.1f})")
-
-        # --- Failure probability ---
-        p = risk.dominant_probability
-        if p >= cfg.risk_critical:
-            score += 4
-            rules.append("critical_failure_risk")
-            reasons.append(f"failure probability critical ({p:.2f})")
-        elif p >= cfg.risk_high:
-            score += 2
-            rules.append("high_failure_risk")
-            reasons.append(f"failure probability high ({p:.2f})")
-        elif p >= cfg.risk_elevated:
-            score += 1
-            rules.append("elevated_failure_risk")
-            reasons.append(f"failure probability elevated ({p:.2f})")
-
-        # --- Risk level (categorical reinforcement) ---
-        if risk.risk_level == RiskLevel.CRITICAL:
-            score += 2
-            rules.append("critical_risk_level")
-        elif risk.risk_level == RiskLevel.HIGH:
-            score += 1
-            rules.append("high_risk_level")
-
-        # --- Change-point event ---
-        if trend.has_change_point:
-            score += 1
-            rules.append("regime_change_detected")
-            reasons.append(
-                f"regime change at step {trend.change_index} "
-                f"(magnitude {trend.change_magnitude:.1f})"
-            )
-
-        # --- Early-warning reinforcement ---
-        if trend.warning == EarlyWarning.CRITICAL:
-            score += 2
-            rules.append("critical_early_warning")
-        elif trend.warning == EarlyWarning.WARNING:
-            score += 1
-            rules.append("early_warning")
 
         return score, rules, reasons
 

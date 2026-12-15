@@ -1,0 +1,344 @@
+{
+  "bandwidth": {
+    "common_rate_hz": 12000,
+    "cutoff_hz": 5500
+  },
+  "dataset": "cwru",
+  "description": "Test uses only 0.021-inch faults and normal files at 3 HP. Exclude the crossed cells.",
+  "excluded_recordings": [
+    "108.mat",
+    "121.mat",
+    "133.mat",
+    "172.mat",
+    "188.mat",
+    "200.mat",
+    "209.mat",
+    "210.mat",
+    "211.mat",
+    "222.mat",
+    "223.mat",
+    "224.mat",
+    "234.mat",
+    "235.mat",
+    "236.mat"
+  ],
+  "group_key": "motor_load_hp",
+  "labels": [
+    "normal",
+    "inner_race",
+    "ball",
+    "outer_race"
+  ],
+  "normalization": {
+    "fit_split": "train",
+    "mean": 0.005329668250618558,
+    "samples": 3087000,
+    "scale": 0.2688381191582232
+  },
+  "protocol": "cwru_hard_severity",
+  "sample_rate": 22050,
+  "seed": 42,
+  "shared_factors": {
+    "channel": "drive-end",
+    "rig": "CWRU test rig"
+  },
+  "splits": {
+    "test": [
+      {
+        "group": "3",
+        "label": "normal",
+        "native_rate": 48000,
+        "path": "100.mat",
+        "severity_inches": null,
+        "sha256": "88a5990cb541320e91505a1d72139e1993500ffe6e292a451011667f4138ca78",
+        "windows": 10
+      },
+      {
+        "group": "3",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "212.mat",
+        "severity_inches": "0.021",
+        "sha256": "bfe13761f545a26b217db897a12d27e16fec74306aa86ade8dbdc8ebe587c253",
+        "windows": 10
+      },
+      {
+        "group": "3",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "225.mat",
+        "severity_inches": "0.021",
+        "sha256": "ece92fa141af03473fdfca80d00d9112472a20340224514e79979c6ddc97a6cf",
+        "windows": 10
+      },
+      {
+        "group": "3",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "237.mat",
+        "severity_inches": "0.021",
+        "sha256": "233d1edb2daa963658369119e389e30f02aca551dd7bb028ab33e7ba63edfd20",
+        "windows": 10
+      }
+    ],
+    "train": [
+      {
+        "group": "1",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "106.mat",
+        "severity_inches": "0.007",
+        "sha256": "e5cec7cdd138e6cd1deb9ed8634e5aaa9bc1bd7094ddc075bff606580eb6e883",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "107.mat",
+        "severity_inches": "0.007",
+        "sha256": "111ba8996a115684661a13c913bd74d8029a59294492f88aec7b03e175fdd388",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "119.mat",
+        "severity_inches": "0.007",
+        "sha256": "bc72d9df7668219e004a0f711232b23ec0aed393eb9bd8f9f5483426f6b51330",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "120.mat",
+        "severity_inches": "0.007",
+        "sha256": "e0b7a584c49af52335ff0904a97d4afcf02d045625c582de63a7c85ce10b489c",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "131.mat",
+        "severity_inches": "0.007",
+        "sha256": "7883f7b83beadc54b2f301767f9145ce07055707182fb0278fdf0a6bb53ce3cb",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "132.mat",
+        "severity_inches": "0.007",
+        "sha256": "17a69ed5d2270b42532e678e35bbe2fa04a2cc413cf2bf9e88c7692de8662d18",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "170.mat",
+        "severity_inches": "0.014",
+        "sha256": "bcb73a5208b67265468232a2e342f53719850901671d0ee28494f3af97621f46",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "171.mat",
+        "severity_inches": "0.014",
+        "sha256": "63d0fdc1a68e64610ddfaf56a9c224d6137ab7b5c0d318eea1d542b9e5ffc029",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "186.mat",
+        "severity_inches": "0.014",
+        "sha256": "1b3b6f3ad38e891feaa8026fe957b34f62f9082785089cc74f6878acdfe88ec5",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "187.mat",
+        "severity_inches": "0.014",
+        "sha256": "0f1338cce89beb5c8d8e5e154579bc576354e7c7d1617ebd1759662c6f3100b2",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "198.mat",
+        "severity_inches": "0.014",
+        "sha256": "dbd58e4585ca8f8332c708b15936987ec0990ca701359fd2483dae2719df5b49",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "199.mat",
+        "severity_inches": "0.014",
+        "sha256": "ca4e6407fdb68845a6973da6028477911a62d018580063749fe956441be95cf2",
+        "windows": 10
+      },
+      {
+        "group": "1",
+        "label": "normal",
+        "native_rate": 48000,
+        "path": "98.mat",
+        "severity_inches": null,
+        "sha256": "37e6612c05e65c415dcfa2ab27a3fda648a5863160fa898b884a14743044e045",
+        "windows": 10
+      },
+      {
+        "group": "2",
+        "label": "normal",
+        "native_rate": 48000,
+        "path": "99.mat",
+        "severity_inches": null,
+        "sha256": "4b97e6b5361f45efb6951dc3b1aebcdb3b89cb69d0f96d6f5c297dd9f45eee75",
+        "windows": 10
+      }
+    ],
+    "validation": [
+      {
+        "group": "0",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "105.mat",
+        "severity_inches": "0.007",
+        "sha256": "f80b0ea04fd06b372a0eaec7c056543ea37e4bb4727a5b173d2a5bacd2aa9cab",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "118.mat",
+        "severity_inches": "0.007",
+        "sha256": "b00628f8dd8d1d930af77fa465d1e5cdb385fe259489053f91f3680bda7f640e",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "130.mat",
+        "severity_inches": "0.007",
+        "sha256": "35a095307d0971477049b343a1b5981dde465a58fb7f233ad89b035068c1717d",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "inner_race",
+        "native_rate": 12000,
+        "path": "169.mat",
+        "severity_inches": "0.014",
+        "sha256": "f5448673725c4ea2735fe7d3fe4b16ad82b217eac6b62c4bf351c4549b0a5229",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "ball",
+        "native_rate": 12000,
+        "path": "185.mat",
+        "severity_inches": "0.014",
+        "sha256": "5bea2c60f177215ba3ec4ae287faf745d7e14aed1a12efe9e37b27c27044bafc",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "outer_race",
+        "native_rate": 12000,
+        "path": "197.mat",
+        "severity_inches": "0.014",
+        "sha256": "fa571b47cd942f9514a920b403fb7c053cd442bb2963a360a96d0f61432f03e9",
+        "windows": 10
+      },
+      {
+        "group": "0",
+        "label": "normal",
+        "native_rate": 48000,
+        "path": "97.mat",
+        "severity_inches": null,
+        "sha256": "16bf48babcf1c7ac224bc1a81cd9eafdb27e42d5cf559761907e067e8eeadf3c",
+        "windows": 5
+      }
+    ]
+  },
+  "statistics": {
+    "test": {
+      "files_by_class": {
+        "ball": 1,
+        "inner_race": 1,
+        "normal": 1,
+        "outer_race": 1
+      },
+      "independent_recordings": 4,
+      "native_rates_by_file": {
+        "12000": 3,
+        "48000": 1
+      },
+      "raw_duration_seconds": 40.62739583333333,
+      "windowed_duration_seconds": 40.0,
+      "windows_by_class": {
+        "ball": 10,
+        "inner_race": 10,
+        "normal": 10,
+        "outer_race": 10
+      }
+    },
+    "train": {
+      "files_by_class": {
+        "ball": 4,
+        "inner_race": 4,
+        "normal": 2,
+        "outer_race": 4
+      },
+      "independent_recordings": 14,
+      "native_rates_by_file": {
+        "12000": 12,
+        "48000": 2
+      },
+      "raw_duration_seconds": 142.05679166666667,
+      "windowed_duration_seconds": 140.0,
+      "windows_by_class": {
+        "ball": 40,
+        "inner_race": 40,
+        "normal": 20,
+        "outer_race": 40
+      }
+    },
+    "validation": {
+      "files_by_class": {
+        "ball": 2,
+        "inner_race": 2,
+        "normal": 1,
+        "outer_race": 2
+      },
+      "independent_recordings": 7,
+      "native_rates_by_file": {
+        "12000": 6,
+        "48000": 1
+      },
+      "raw_duration_seconds": 66.029125,
+      "windowed_duration_seconds": 65.0,
+      "windows_by_class": {
+        "ball": 20,
+        "inner_race": 20,
+        "normal": 5,
+        "outer_race": 20
+      }
+    }
+  },
+  "window_seconds": 1.0
+}

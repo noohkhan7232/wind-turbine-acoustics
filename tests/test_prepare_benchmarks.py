@@ -96,3 +96,73 @@ def test_verify_archive_rejects_modified_synthetic_bytes(tmp_path):
     path.write_bytes(payload + b"changed")
     with pytest.raises(ValueError, match="checksum mismatch"):
         verify_archive(path, expected)
+
+def test_synthetic_bandwidth_match_removes_class_specific_high_band(tmp_path):
+    from check_cwru_shortcut import spectral_features
+
+    config = AudioConfig(sample_rate=22050, duration=1, normalize=False)
+    classes = []
+    for label, rate in [("normal", 48000), ("ball", 12000)]:
+        t = np.arange(2 * rate) / rate
+        signal = np.sin(2 * np.pi * 800 * t)
+        if label == "normal":
+            signal += np.sin(2 * np.pi * 7900 * t)
+        path = tmp_path / f"synthetic-{label}.mat"
+        savemat(path, {"X000_DE_time": signal})
+        classes.append(Recording(path.name, "0", label, "synthetic", rate))
+    def fractions(matched):
+        return [spectral_features(next(load_windows(
+            tmp_path, r, "cwru", config, match_bandwidth=matched)).waveform, config.sample_rate)[0]
+                for r in classes]
+
+    before = fractions(False)
+    after = fractions(True)
+    assert before[0] > 0.2 and before[1] < 0.001
+    assert max(after) < 1e-12
+    assert abs(after[0] - after[1]) < 1e-12
+
+
+def _synthetic_cwru_severity_catalog():
+    records = []
+    for r in synthetic_records(CWRU_LABELS, ["0", "1", "2", "3"]):
+        if r.label == "normal":
+            records.append(r)
+        else:
+            records.extend(replace(r, path=f"{r.path}-{severity}", sha256=f"{r.sha256}-{severity}",
+                                   severity_inches=severity)
+                           for severity in ("0.007", "0.014", "0.021"))
+    return records
+
+
+def test_synthetic_load_folds_and_severity_are_disjoint():
+    records = _synthetic_cwru_severity_catalog()
+    test_files = set()
+    for load in ("0", "1", "2", "3"):
+        splits = split_recordings(records, "cwru_leave_one_load_out", 42, test_load=load)
+        validate_splits(splits, CWRU_LABELS)
+        assert splits == split_recordings(records[::-1], "cwru_leave_one_load_out", 42, test_load=load)
+        assert {r.group for r in splits["test"]} == {load}
+        test_files.update(r.path for r in splits["test"])
+    assert test_files == {r.path for r in records}
+    splits = split_recordings(records, "cwru_hard_severity", 42)
+    validate_splits(splits, CWRU_LABELS)
+    assert splits == split_recordings(records[::-1], "cwru_hard_severity", 42)
+    assert {r.severity_inches for r in splits["test"] if r.label != "normal"} == {"0.021"}
+    assert all(r.severity_inches != "0.021" for s in ("train", "validation") for r in splits[s])
+
+
+def test_synthetic_mimii_per_id_holds_out_recordings_but_shares_ids():
+    records = synthetic_records(MIMII_LABELS, ["id_00", "id_02", "id_04"])
+    records += [replace(r, path=r.path + "-other", sha256=r.sha256 + "-other")
+                for r in records if r.label == "normal"]
+    splits = split_recordings(records, "mimii_standard_per_id", 42)
+    assert splits == split_recordings(records[::-1], "mimii_standard_per_id", 42)
+    cross = split_recordings(records, "mimii_hard_cross_id", 42)
+    validate_splits(cross, MIMII_LABELS)
+    validate_splits(splits, MIMII_LABELS, within_id=True)
+    assert len(splits["train"]) + len(splits["test"]) == len(records)
+    assert {r.label for r in splits["train"]} == {"normal"}
+    assert {r.group for r in splits["train"]} == {r.group for r in splits["test"]}
+    splits["test"][0] = replace(splits["test"][0], sha256=splits["train"][0].sha256)
+    with pytest.raises(ValueError, match="overlap"):
+        validate_splits(splits, MIMII_LABELS, within_id=True)

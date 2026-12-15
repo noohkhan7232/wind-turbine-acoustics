@@ -88,32 +88,8 @@ class DataQualityMonitor:
         min_rows = min(lengths) if lengths else 0
         issues = []
 
-        # Missing values / completeness.
-        total_cells = 0
-        missing_cells = 0
-        for name, values in sorted(features.items()):
-            arr = _numeric(values)
-            if arr is None:
-                col_missing = sum(1 for v in values if v is None or v == "")
-            else:
-                col_missing = int(np.isnan(arr).sum())
-            total_cells += len(values)
-            missing_cells += col_missing
-            if col_missing > 0:
-                rate = col_missing / len(values) if values else 0.0
-                issues.append(QualityIssue(
-                    issue_type=QualityIssueType.MISSING_VALUES, feature_name=name,
-                    severity=_severity_from_rate(rate), count=col_missing, rate=rate,
-                    message=f"{col_missing} missing values in {name}",
-                ))
-        null_rate = (missing_cells / total_cells) if total_cells else 0.0
+        null_rate = self._check_missing_values(features, issues)
         completeness = 1.0 - null_rate
-        if null_rate > self._config.null_rate_threshold:
-            issues.append(QualityIssue(
-                issue_type=QualityIssueType.NULL_PERCENTAGE,
-                severity=_severity_from_rate(null_rate), count=missing_cells, rate=null_rate,
-                message=f"Overall null rate {null_rate:.3f} exceeds threshold",
-            ))
 
         # Duplicate records.
         duplicate_rate = 0.0
@@ -130,72 +106,10 @@ class DataQualityMonitor:
                     rate=duplicate_rate, message=f"{dup_count} duplicate rows",
                 ))
 
-        # Invalid ranges / validity.
-        invalid_total = 0
-        checked_total = 0
-        for name, (lo, hi) in sorted(valid_ranges.items()):
-            if name not in features:
-                continue
-            arr = _numeric(features[name])
-            if arr is None:
-                continue
-            clean = arr[~np.isnan(arr)]
-            checked_total += clean.size
-            invalid = int(np.sum((clean < lo) | (clean > hi)))
-            invalid_total += invalid
-            if invalid > 0:
-                rate = invalid / clean.size if clean.size else 0.0
-                issues.append(QualityIssue(
-                    issue_type=QualityIssueType.INVALID_RANGE, feature_name=name,
-                    severity=_severity_from_rate(rate), count=invalid, rate=rate,
-                    message=f"{invalid} values of {name} outside [{lo}, {hi}]",
-                    details={"min": float(lo), "max": float(hi)},
-                ))
-        validity_rate = 1.0 - (invalid_total / checked_total) if checked_total else 1.0
+        validity_rate = self._check_ranges(features, valid_ranges, issues)
+        outlier_rate = self._check_outliers(features, issues)
 
-        # Outliers.
-        outlier_total = 0
-        numeric_total = 0
-        z = self._config.outlier_z_threshold
-        for name, values in sorted(features.items()):
-            arr = _numeric(values)
-            if arr is None:
-                continue
-            clean = arr[~np.isnan(arr)]
-            if clean.size < 2:
-                continue
-            std = float(np.std(clean))
-            numeric_total += clean.size
-            if std == 0.0:
-                continue
-            scores = np.abs((clean - float(np.mean(clean))) / std)
-            outliers = int(np.sum(scores > z))
-            outlier_total += outliers
-            if outliers > 0:
-                rate = outliers / clean.size
-                issues.append(QualityIssue(
-                    issue_type=QualityIssueType.OUTLIER, feature_name=name,
-                    severity=_severity_from_rate(rate), count=outliers, rate=rate,
-                    message=f"{outliers} outliers (|z|>{z}) in {name}",
-                ))
-        outlier_rate = (outlier_total / numeric_total) if numeric_total else 0.0
-
-        # Schema violations.
-        schema_violations = 0
-        if expected_columns is not None:
-            expected = set(expected_columns)
-            actual = set(features)
-            missing_cols = sorted(expected - actual)
-            extra_cols = sorted(actual - expected)
-            schema_violations = len(missing_cols) + len(extra_cols)
-            if schema_violations > 0:
-                issues.append(QualityIssue(
-                    issue_type=QualityIssueType.SCHEMA_VIOLATION,
-                    severity=DriftSeverity.HIGH if schema_violations else DriftSeverity.NONE,
-                    count=schema_violations, rate=0.0,
-                    message="Schema mismatch",
-                    details={"missing": ",".join(missing_cols), "unexpected": ",".join(extra_cols)},
-                ))
+        schema_violations = self._check_schema(features, expected_columns, issues)
 
         # Freshness.
         if freshness_seconds is not None and freshness_seconds > self._freshness_budget:
@@ -223,6 +137,116 @@ class DataQualityMonitor:
             issues=ordered,
             created_at=self._clock.now(),
         )
+
+
+    def _check_missing_values(
+        self, features: Mapping[str, Sequence[Any]], issues: list[QualityIssue],
+    ) -> float:
+        total_cells = 0
+        missing_cells = 0
+        for name, values in sorted(features.items()):
+            arr = _numeric(values)
+            if arr is None:
+                col_missing = sum(1 for v in values if v is None or v == "")
+            else:
+                col_missing = int(np.isnan(arr).sum())
+            total_cells += len(values)
+            missing_cells += col_missing
+            if col_missing > 0:
+                rate = col_missing / len(values) if values else 0.0
+                issues.append(QualityIssue(
+                    issue_type=QualityIssueType.MISSING_VALUES, feature_name=name,
+                    severity=_severity_from_rate(rate), count=col_missing, rate=rate,
+                    message=f"{col_missing} missing values in {name}",
+                ))
+        null_rate = (missing_cells / total_cells) if total_cells else 0.0
+        if null_rate > self._config.null_rate_threshold:
+            issues.append(QualityIssue(
+                issue_type=QualityIssueType.NULL_PERCENTAGE,
+                severity=_severity_from_rate(null_rate), count=missing_cells, rate=null_rate,
+                message=f"Overall null rate {null_rate:.3f} exceeds threshold",
+            ))
+        return null_rate
+
+    @staticmethod
+    def _check_ranges(
+        features: Mapping[str, Sequence[Any]],
+        valid_ranges: Mapping[str, Tuple[float, float]],
+        issues: list[QualityIssue],
+    ) -> float:
+        invalid_total = 0
+        checked_total = 0
+        for name, (lo, hi) in sorted(valid_ranges.items()):
+            if name not in features:
+                continue
+            arr = _numeric(features[name])
+            if arr is None:
+                continue
+            clean = arr[~np.isnan(arr)]
+            checked_total += clean.size
+            invalid = int(np.sum((clean < lo) | (clean > hi)))
+            invalid_total += invalid
+            if invalid > 0:
+                rate = invalid / clean.size if clean.size else 0.0
+                issues.append(QualityIssue(
+                    issue_type=QualityIssueType.INVALID_RANGE, feature_name=name,
+                    severity=_severity_from_rate(rate), count=invalid, rate=rate,
+                    message=f"{invalid} values of {name} outside [{lo}, {hi}]",
+                    details={"min": float(lo), "max": float(hi)},
+                ))
+        return 1.0 - (invalid_total / checked_total) if checked_total else 1.0
+
+    def _check_outliers(
+        self, features: Mapping[str, Sequence[Any]], issues: list[QualityIssue],
+    ) -> float:
+        outlier_total = 0
+        numeric_total = 0
+        z = self._config.outlier_z_threshold
+        for name, values in sorted(features.items()):
+            arr = _numeric(values)
+            if arr is None:
+                continue
+            clean = arr[~np.isnan(arr)]
+            if clean.size < 2:
+                continue
+            std = float(np.std(clean))
+            numeric_total += clean.size
+            if std == 0.0:
+                continue
+            scores = np.abs((clean - float(np.mean(clean))) / std)
+            outliers = int(np.sum(scores > z))
+            outlier_total += outliers
+            if outliers > 0:
+                rate = outliers / clean.size
+                issues.append(QualityIssue(
+                    issue_type=QualityIssueType.OUTLIER, feature_name=name,
+                    severity=_severity_from_rate(rate), count=outliers, rate=rate,
+                    message=f"{outliers} outliers (|z|>{z}) in {name}",
+                ))
+        return (outlier_total / numeric_total) if numeric_total else 0.0
+
+    @staticmethod
+    def _check_schema(
+        features: Mapping[str, Sequence[Any]],
+        expected_columns: Optional[Sequence[str]],
+        issues: list[QualityIssue],
+    ) -> int:
+        schema_violations = 0
+        if expected_columns is not None:
+            expected = set(expected_columns)
+            actual = set(features)
+            missing_cols = sorted(expected - actual)
+            extra_cols = sorted(actual - expected)
+            schema_violations = len(missing_cols) + len(extra_cols)
+            if schema_violations > 0:
+                issues.append(QualityIssue(
+                    issue_type=QualityIssueType.SCHEMA_VIOLATION,
+                    severity=DriftSeverity.HIGH,
+                    count=schema_violations, rate=0.0,
+                    message="Schema mismatch",
+                    details={"missing": ",".join(missing_cols), "unexpected": ",".join(extra_cols)},
+                ))
+        return schema_violations
 
 
 def create_data_quality_monitor(

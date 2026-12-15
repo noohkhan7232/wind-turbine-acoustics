@@ -1,13 +1,49 @@
 {
-  "cwru_hard": {
+  "cwru_hard_severity": {
+    "bandwidth": {
+      "common_rate_hz": 12000,
+      "cutoff_hz": 5500
+    },
+    "dataset": "cwru",
+    "description": "Test uses only 0.021-inch faults and normal files at 3 HP. Exclude the crossed cells.",
+    "excluded_recordings": [
+      "108.mat",
+      "121.mat",
+      "133.mat",
+      "172.mat",
+      "188.mat",
+      "200.mat",
+      "209.mat",
+      "210.mat",
+      "211.mat",
+      "222.mat",
+      "223.mat",
+      "224.mat",
+      "234.mat",
+      "235.mat",
+      "236.mat"
+    ],
+    "group_key": "motor_load_hp",
+    "labels": [
+      "normal",
+      "inner_race",
+      "ball",
+      "outer_race"
+    ],
     "normalization": {
       "fit_split": "train",
-      "mean": 0.006484107985076004,
-      "samples": 1764000,
-      "scale": 0.33553870128133617
+      "mean": 0.005329668250618558,
+      "samples": 3087000,
+      "scale": 0.2688381191582232
     },
+    "protocol": "cwru_hard_severity",
+    "sample_rate": 22050,
     "seed": 42,
-    "splits": {
+    "shared_factors": {
+      "channel": "drive-end",
+      "rig": "CWRU test rig"
+    },
+    "statistics": {
       "test": {
         "files_by_class": {
           "ball": 1,
@@ -15,11 +51,12 @@
           "normal": 1,
           "outer_race": 1
         },
+        "independent_recordings": 4,
         "native_rates_by_file": {
           "12000": 3,
           "48000": 1
         },
-        "raw_duration_seconds": 40.7045625,
+        "raw_duration_seconds": 40.62739583333333,
         "windowed_duration_seconds": 40.0,
         "windows_by_class": {
           "ball": 10,
@@ -30,115 +67,758 @@
       },
       "train": {
         "files_by_class": {
-          "ball": 2,
-          "inner_race": 2,
+          "ball": 4,
+          "inner_race": 4,
           "normal": 2,
-          "outer_race": 2
+          "outer_race": 4
         },
+        "independent_recordings": 14,
         "native_rates_by_file": {
-          "12000": 6,
+          "12000": 12,
           "48000": 2
         },
-        "raw_duration_seconds": 81.073375,
-        "windowed_duration_seconds": 80.0,
+        "raw_duration_seconds": 142.05679166666667,
+        "windowed_duration_seconds": 140.0,
         "windows_by_class": {
-          "ball": 20,
-          "inner_race": 20,
+          "ball": 40,
+          "inner_race": 40,
           "normal": 20,
-          "outer_race": 20
+          "outer_race": 40
         }
       },
       "validation": {
         "files_by_class": {
-          "ball": 1,
-          "inner_race": 1,
+          "ball": 2,
+          "inner_race": 2,
           "normal": 1,
-          "outer_race": 1
+          "outer_race": 2
         },
+        "independent_recordings": 7,
         "native_rates_by_file": {
-          "12000": 3,
+          "12000": 6,
           "48000": 1
         },
-        "raw_duration_seconds": 35.567625,
-        "windowed_duration_seconds": 35.0,
+        "raw_duration_seconds": 66.029125,
+        "windowed_duration_seconds": 65.0,
         "windows_by_class": {
-          "ball": 10,
-          "inner_race": 10,
+          "ball": 20,
+          "inner_race": 20,
           "normal": 5,
-          "outer_race": 10
+          "outer_race": 20
         }
       }
-    }
+    },
+    "window_seconds": 1.0
+  },
+  "cwru_leave_one_load_out": {
+    "bandwidth": {
+      "common_rate_hz": 12000,
+      "cutoff_hz": 5500
+    },
+    "dataset": "cwru",
+    "description": "One test load per fold and a separate seeded validation load.",
+    "folds": [
+      {
+        "normalization": {
+          "fit_split": "train",
+          "mean": 0.004837261028522446,
+          "samples": 4410000,
+          "scale": 0.3248980463720426
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 96.57520833333334,
+            "windowed_duration_seconds": 95.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 5,
+              "outer_race": 30
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "ball": 6,
+              "inner_race": 6,
+              "normal": 2,
+              "outer_race": 6
+            },
+            "independent_recordings": 20,
+            "native_rates_by_file": {
+              "12000": 18,
+              "48000": 2
+            },
+            "raw_duration_seconds": 203.01604166666667,
+            "windowed_duration_seconds": 200.0,
+            "windows_by_class": {
+              "ball": 60,
+              "inner_race": 60,
+              "normal": 20,
+              "outer_race": 60
+            }
+          },
+          "validation": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 101.7000625,
+            "windowed_duration_seconds": 100.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 10,
+              "outer_race": 30
+            }
+          }
+        },
+        "test_load_hp": 0
+      },
+      {
+        "normalization": {
+          "fit_split": "train",
+          "mean": 0.004765326917772385,
+          "samples": 4410000,
+          "scale": 0.32546142413561224
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 101.5140625,
+            "windowed_duration_seconds": 100.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 10,
+              "outer_race": 30
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "ball": 6,
+              "inner_race": 6,
+              "normal": 2,
+              "outer_race": 6
+            },
+            "independent_recordings": 20,
+            "native_rates_by_file": {
+              "12000": 18,
+              "48000": 2
+            },
+            "raw_duration_seconds": 203.20204166666667,
+            "windowed_duration_seconds": 200.0,
+            "windows_by_class": {
+              "ball": 60,
+              "inner_race": 60,
+              "normal": 20,
+              "outer_race": 60
+            }
+          },
+          "validation": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 96.57520833333334,
+            "windowed_duration_seconds": 95.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 5,
+              "outer_race": 30
+            }
+          }
+        },
+        "test_load_hp": 1
+      },
+      {
+        "normalization": {
+          "fit_split": "train",
+          "mean": 0.004754059666386968,
+          "samples": 4410000,
+          "scale": 0.32328681503797574
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 101.50197916666667,
+            "windowed_duration_seconds": 100.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 10,
+              "outer_race": 30
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "ball": 6,
+              "inner_race": 6,
+              "normal": 2,
+              "outer_race": 6
+            },
+            "independent_recordings": 20,
+            "native_rates_by_file": {
+              "12000": 18,
+              "48000": 2
+            },
+            "raw_duration_seconds": 203.214125,
+            "windowed_duration_seconds": 200.0,
+            "windows_by_class": {
+              "ball": 60,
+              "inner_race": 60,
+              "normal": 20,
+              "outer_race": 60
+            }
+          },
+          "validation": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 96.57520833333334,
+            "windowed_duration_seconds": 95.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 5,
+              "outer_race": 30
+            }
+          }
+        },
+        "test_load_hp": 2
+      },
+      {
+        "normalization": {
+          "fit_split": "train",
+          "mean": 0.004837261028522446,
+          "samples": 4410000,
+          "scale": 0.3248980463720426
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 101.7000625,
+            "windowed_duration_seconds": 100.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 10,
+              "outer_race": 30
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "ball": 6,
+              "inner_race": 6,
+              "normal": 2,
+              "outer_race": 6
+            },
+            "independent_recordings": 20,
+            "native_rates_by_file": {
+              "12000": 18,
+              "48000": 2
+            },
+            "raw_duration_seconds": 203.01604166666667,
+            "windowed_duration_seconds": 200.0,
+            "windows_by_class": {
+              "ball": 60,
+              "inner_race": 60,
+              "normal": 20,
+              "outer_race": 60
+            }
+          },
+          "validation": {
+            "files_by_class": {
+              "ball": 3,
+              "inner_race": 3,
+              "normal": 1,
+              "outer_race": 3
+            },
+            "independent_recordings": 10,
+            "native_rates_by_file": {
+              "12000": 9,
+              "48000": 1
+            },
+            "raw_duration_seconds": 96.57520833333334,
+            "windowed_duration_seconds": 95.0,
+            "windows_by_class": {
+              "ball": 30,
+              "inner_race": 30,
+              "normal": 5,
+              "outer_race": 30
+            }
+          }
+        },
+        "test_load_hp": 3
+      }
+    ],
+    "group_key": "motor_load_hp",
+    "labels": [
+      "normal",
+      "inner_race",
+      "ball",
+      "outer_race"
+    ],
+    "protocol": "cwru_leave_one_load_out",
+    "sample_rate": 22050,
+    "seed": 42,
+    "shared_factors": {
+      "channel": "drive-end",
+      "rig": "CWRU test rig"
+    },
+    "window_seconds": 1.0
   },
   "cwru_standard": {
+    "bandwidth": {
+      "common_rate_hz": 12000,
+      "cutoff_hz": 5500
+    },
+    "dataset": "cwru",
+    "description": "Seeded load-disjoint train/validation/test; same assignment as the original standard split.",
+    "group_key": "motor_load_hp",
+    "labels": [
+      "normal",
+      "inner_race",
+      "ball",
+      "outer_race"
+    ],
     "normalization": {
       "fit_split": "train",
-      "mean": 0.006484107985076004,
-      "samples": 1764000,
-      "scale": 0.33553870128133617
+      "mean": 0.004837261028522446,
+      "samples": 4410000,
+      "scale": 0.3248980463720426
     },
+    "protocol": "cwru_standard",
+    "sample_rate": 22050,
     "seed": 42,
-    "splits": {
+    "shared_factors": {
+      "channel": "drive-end",
+      "rig": "CWRU test rig"
+    },
+    "statistics": {
       "test": {
         "files_by_class": {
-          "ball": 1,
-          "inner_race": 1,
+          "ball": 3,
+          "inner_race": 3,
           "normal": 1,
-          "outer_race": 1
+          "outer_race": 3
         },
+        "independent_recordings": 10,
         "native_rates_by_file": {
-          "12000": 3,
+          "12000": 9,
           "48000": 1
         },
-        "raw_duration_seconds": 35.567625,
-        "windowed_duration_seconds": 35.0,
+        "raw_duration_seconds": 96.57520833333334,
+        "windowed_duration_seconds": 95.0,
         "windows_by_class": {
-          "ball": 10,
-          "inner_race": 10,
+          "ball": 30,
+          "inner_race": 30,
           "normal": 5,
-          "outer_race": 10
+          "outer_race": 30
         }
       },
       "train": {
         "files_by_class": {
-          "ball": 2,
-          "inner_race": 2,
+          "ball": 6,
+          "inner_race": 6,
           "normal": 2,
-          "outer_race": 2
+          "outer_race": 6
         },
+        "independent_recordings": 20,
         "native_rates_by_file": {
-          "12000": 6,
+          "12000": 18,
           "48000": 2
         },
-        "raw_duration_seconds": 81.073375,
-        "windowed_duration_seconds": 80.0,
+        "raw_duration_seconds": 203.01604166666667,
+        "windowed_duration_seconds": 200.0,
         "windows_by_class": {
-          "ball": 20,
-          "inner_race": 20,
+          "ball": 60,
+          "inner_race": 60,
           "normal": 20,
-          "outer_race": 20
+          "outer_race": 60
         }
       },
       "validation": {
         "files_by_class": {
-          "ball": 1,
-          "inner_race": 1,
+          "ball": 3,
+          "inner_race": 3,
           "normal": 1,
-          "outer_race": 1
+          "outer_race": 3
         },
+        "independent_recordings": 10,
         "native_rates_by_file": {
-          "12000": 3,
+          "12000": 9,
           "48000": 1
         },
-        "raw_duration_seconds": 40.7045625,
-        "windowed_duration_seconds": 40.0,
+        "raw_duration_seconds": 101.7000625,
+        "windowed_duration_seconds": 100.0,
         "windows_by_class": {
-          "ball": 10,
-          "inner_race": 10,
+          "ball": 30,
+          "inner_race": 30,
           "normal": 10,
-          "outer_race": 10
+          "outer_race": 30
         }
       }
-    }
+    },
+    "window_seconds": 1.0
+  },
+  "mimii_hard_cross_id": {
+    "dataset": "mimii",
+    "description": "Train, validation and test use disjoint machine IDs.",
+    "group_key": "machine_id",
+    "labels": [
+      "normal",
+      "abnormal"
+    ],
+    "normalization": {
+      "fit_split": "train",
+      "mean": -5.257488948754868e-07,
+      "samples": 429534000,
+      "scale": 0.005460193831844696
+    },
+    "protocol": "mimii_hard_cross_id",
+    "sample_rate": 22050,
+    "seed": 42,
+    "shared_factors": {
+      "machine_type": "valve",
+      "snr_db": 6
+    },
+    "statistics": {
+      "test": {
+        "files_by_class": {
+          "abnormal": 119,
+          "normal": 991
+        },
+        "independent_recordings": 1110,
+        "native_rates_by_file": {
+          "16000": 1110
+        },
+        "raw_duration_seconds": 11100.0,
+        "windowed_duration_seconds": 11100.0,
+        "windows_by_class": {
+          "abnormal": 119,
+          "normal": 991
+        }
+      },
+      "train": {
+        "files_by_class": {
+          "abnormal": 240,
+          "normal": 1708
+        },
+        "independent_recordings": 1948,
+        "native_rates_by_file": {
+          "16000": 1948
+        },
+        "raw_duration_seconds": 19480.0,
+        "windowed_duration_seconds": 19480.0,
+        "windows_by_class": {
+          "abnormal": 240,
+          "normal": 1708
+        }
+      },
+      "validation": {
+        "files_by_class": {
+          "abnormal": 120,
+          "normal": 992
+        },
+        "independent_recordings": 1112,
+        "native_rates_by_file": {
+          "16000": 1112
+        },
+        "raw_duration_seconds": 11120.0,
+        "windowed_duration_seconds": 11120.0,
+        "windows_by_class": {
+          "abnormal": 120,
+          "normal": 992
+        }
+      }
+    },
+    "window_seconds": 10.0
+  },
+  "mimii_standard_per_id": {
+    "by_machine_id": {
+      "id_00": {
+        "normalization": {
+          "fit_split": "train",
+          "mean": -2.576225660657164e-07,
+          "samples": 152806500,
+          "scale": 0.005668245670197889
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "abnormal": 119,
+              "normal": 298
+            },
+            "independent_recordings": 417,
+            "native_rates_by_file": {
+              "16000": 417
+            },
+            "raw_duration_seconds": 4170.0,
+            "windowed_duration_seconds": 4170.0,
+            "windows_by_class": {
+              "abnormal": 119,
+              "normal": 298
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "normal": 693
+            },
+            "independent_recordings": 693,
+            "native_rates_by_file": {
+              "16000": 693
+            },
+            "raw_duration_seconds": 6930.0,
+            "windowed_duration_seconds": 6930.0,
+            "windows_by_class": {
+              "normal": 693
+            }
+          }
+        }
+      },
+      "id_02": {
+        "normalization": {
+          "fit_split": "train",
+          "mean": -4.6332618506129743e-07,
+          "samples": 109147500,
+          "scale": 0.005133888791181653
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "abnormal": 120,
+              "normal": 213
+            },
+            "independent_recordings": 333,
+            "native_rates_by_file": {
+              "16000": 333
+            },
+            "raw_duration_seconds": 3330.0,
+            "windowed_duration_seconds": 3330.0,
+            "windows_by_class": {
+              "abnormal": 120,
+              "normal": 213
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "normal": 495
+            },
+            "independent_recordings": 495,
+            "native_rates_by_file": {
+              "16000": 495
+            },
+            "raw_duration_seconds": 4950.0,
+            "windowed_duration_seconds": 4950.0,
+            "windows_by_class": {
+              "normal": 495
+            }
+          }
+        }
+      },
+      "id_04": {
+        "normalization": {
+          "fit_split": "train",
+          "mean": -7.449293443032112e-07,
+          "samples": 154350000,
+          "scale": 0.005404688447383186
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "abnormal": 120,
+              "normal": 300
+            },
+            "independent_recordings": 420,
+            "native_rates_by_file": {
+              "16000": 420
+            },
+            "raw_duration_seconds": 4200.0,
+            "windowed_duration_seconds": 4200.0,
+            "windows_by_class": {
+              "abnormal": 120,
+              "normal": 300
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "normal": 700
+            },
+            "independent_recordings": 700,
+            "native_rates_by_file": {
+              "16000": 700
+            },
+            "raw_duration_seconds": 7000.0,
+            "windowed_duration_seconds": 7000.0,
+            "windows_by_class": {
+              "normal": 700
+            }
+          }
+        }
+      },
+      "id_06": {
+        "normalization": {
+          "fit_split": "train",
+          "mean": -4.959537049409865e-07,
+          "samples": 153027000,
+          "scale": 0.0055138577726983875
+        },
+        "statistics": {
+          "test": {
+            "files_by_class": {
+              "abnormal": 120,
+              "normal": 298
+            },
+            "independent_recordings": 418,
+            "native_rates_by_file": {
+              "16000": 418
+            },
+            "raw_duration_seconds": 4180.0,
+            "windowed_duration_seconds": 4180.0,
+            "windows_by_class": {
+              "abnormal": 120,
+              "normal": 298
+            }
+          },
+          "train": {
+            "files_by_class": {
+              "normal": 694
+            },
+            "independent_recordings": 694,
+            "native_rates_by_file": {
+              "16000": 694
+            },
+            "raw_duration_seconds": 6940.0,
+            "windowed_duration_seconds": 6940.0,
+            "windows_by_class": {
+              "normal": 694
+            }
+          }
+        }
+      }
+    },
+    "dataset": "mimii",
+    "description": "Seeded 70% of normal files per ID train; remaining normal plus all abnormal files test.",
+    "group_key": "recording_within_machine_id",
+    "labels": [
+      "normal",
+      "abnormal"
+    ],
+    "normalization": {
+      "fit_split": "train",
+      "mean": -4.932305624051805e-07,
+      "samples": 569331000,
+      "scale": 0.005455932531547672
+    },
+    "protocol": "mimii_standard_per_id",
+    "sample_rate": 22050,
+    "seed": 42,
+    "shared_factors": {
+      "machine_ids": [
+        "id_00",
+        "id_02",
+        "id_04",
+        "id_06"
+      ],
+      "machine_type": "valve",
+      "snr_db": 6
+    },
+    "statistics": {
+      "test": {
+        "files_by_class": {
+          "abnormal": 479,
+          "normal": 1109
+        },
+        "independent_recordings": 1588,
+        "native_rates_by_file": {
+          "16000": 1588
+        },
+        "raw_duration_seconds": 15880.0,
+        "windowed_duration_seconds": 15880.0,
+        "windows_by_class": {
+          "abnormal": 479,
+          "normal": 1109
+        }
+      },
+      "train": {
+        "files_by_class": {
+          "normal": 2582
+        },
+        "independent_recordings": 2582,
+        "native_rates_by_file": {
+          "16000": 2582
+        },
+        "raw_duration_seconds": 25820.0,
+        "windowed_duration_seconds": 25820.0,
+        "windows_by_class": {
+          "normal": 2582
+        }
+      }
+    },
+    "window_seconds": 10.0
   }
 }
